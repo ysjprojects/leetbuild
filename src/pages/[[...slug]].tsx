@@ -7,8 +7,9 @@ import {loadCoursePanes} from '@/components/loadCoursePanes';
 import {AppLoading, CONTENT_ID, LandingIntro, ListSkeleton, LoadingRoute, SkipLink} from '@/components/LoadingScreen';
 import {problems} from '@/data/problems';
 import {loadProblem} from '@/data/problems/load';
-import {type LandingSlots, type LandingStart, LandingFrame, landingStats} from '@/lib/landing';
-import {stepBySlug, stepPath, stepSlug} from '@/lib/types';
+import {type LandingSlots, type LandingStart, LandingFrame} from '@/lib/landing';
+import {profile} from '@/lib/scoring';
+import {ALL_LANGUAGES, stepBySlug, stepPath, stepSlug} from '@/lib/types';
 
 /**
  * One page for every address — `/` (the problem list), `/<problem>` (a course, reopened on the
@@ -114,7 +115,14 @@ export const getStaticProps: GetStaticProps<Props, {slug?: string[]}> = ({params
         path: '',
         title: TITLE,
         description: DESCRIPTION,
-        stats: landingStats(problems),
+        // Counted here, where the build runs, so the pre-rendered hero has them and no client bundle
+        // carries the scoring for them.
+        stats: [
+          `${problems.length} courses`,
+          `${problems.reduce((n, p) => n + p.steps.length, 0)} steps`,
+          `${ALL_LANGUAGES.length} languages`,
+          `${profile(problems, {}, 0, 0).max} points`,
+        ],
       },
     };
   }
