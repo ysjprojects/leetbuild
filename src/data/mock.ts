@@ -22,7 +22,7 @@ export interface MockScenario {
   prompt: string;
   /** The signals this scenario gives the candidate a chance to demonstrate. */
   signals: readonly string[];
-  /** Revealed by the AI pair's "what did I miss?" action and in the debrief. */
+  /** What the patch got wrong: shown only in the report (and its copied notes), once the clock has stopped. */
   aiNote: string;
   /** A concrete verification idea the candidate can use in the follow-up. */
   testIdea: string;

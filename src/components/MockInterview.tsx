@@ -1,9 +1,11 @@
+import type {EditorView} from '@codemirror/view';
 import Link from 'next/link';
 import Router, {useRouter} from 'next/router';
 import {
   type ChangeEvent,
   type CSSProperties,
   type FC,
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -26,6 +28,7 @@ import {
   type MockLayout,
   type MockMessage,
   type MockSession,
+  ANSWER_LIMIT,
   bestAttempt,
   clearMockSession,
   DEFAULT_MOCK_LAYOUT,
@@ -59,13 +62,13 @@ import {
 import {useDialog} from './Dialog';
 import {EditorSettingsForm, GearIcon} from './EditorSettings';
 import {SearchIcon} from './ListControls';
-import {BrandLockup} from './LoadingScreen';
-import Markdown from './Markdown';
+import {BrandLockup, CONTENT_ID, SkipLink} from './LoadingScreen';
+import {type MockPanes, loadedMockPanes, loadMockPanes} from './loadMockPanes';
 import ModeSwitch from './ModeSwitch';
 import {DifficultyChip, ghostButtonClass, ShapeNote} from './paneShared';
 import {type SelectOption, Select} from './Select';
+import {mod} from './Shortcuts';
 import SplitGutter from './SplitGutter';
-import StepEditor from './StepEditor';
 
 /** `ready` is the scenario page with the clock not yet running, behind the start dialog. */
 type Phase = 'setup' | 'ready' | 'running' | 'report';
@@ -185,6 +188,25 @@ const useRuntimeStatus = (language: Language): RuntimeStatus => {
   return status;
 };
 
+/**
+ * Where the editor or a rendered note goes while the chunk holding them is on its way (`what`
+ * names it), or the way to ask again when it did not arrive.
+ */
+const PanesPending: FC<{what: string; failed: boolean; retry: () => void}> = memo(({what, failed, retry}) =>
+  failed ? (
+    <p className="text-danger-200 p-4 text-[12px] leading-5" role="alert">
+      Could not load {what}. Check the connection and{' '}
+      <button className="text-danger-300 hover:text-danger-200 underline transition" onClick={retry} type="button">
+        try again
+      </button>
+      .
+    </p>
+  ) : (
+    <p className="text-ink-400 p-4 text-[12px]">loading {what}…</p>
+  ),
+);
+PanesPending.displayName = 'PanesPending';
+
 /** Where the runtime is, beside the clock and in the start dialog: it boots while the dialog is open. */
 const RuntimeBadge: FC<{language: Language; runtime: RuntimeStatus}> = memo(({language, runtime}) => {
   if (runtime.state === 'idle') return null;
@@ -302,14 +324,14 @@ const MOCK_LINK = 'text-danger-300 underline decoration-danger-400/40 underline-
 
 /** Marks an AI pair action that counts as a hint in the report. */
 const HintTag: FC = memo(() => (
-  <span className="rounded border border-current px-1 text-[9px] font-bold uppercase leading-[14px] tracking-wider opacity-80">
+  <span className="rounded border border-current px-1 text-[9px] font-bold uppercase leading-[14px] tracking-wider">
     hint
   </span>
 ));
 HintTag.displayName = 'HintTag';
 
 const MOCK_PRIMARY =
-  'rounded-lg bg-danger-400 px-3 py-1.5 text-[12px] font-semibold text-ink-950 transition hover:bg-danger-300 disabled:cursor-not-allowed disabled:opacity-30';
+  'rounded-lg bg-danger-400 px-3 py-1.5 text-[12px] font-semibold text-ink-950 transition hover:bg-danger-300 aria-disabled:cursor-not-allowed aria-disabled:opacity-30';
 
 const ACTION_BUTTON = 'rounded-lg border px-3 py-2 text-[12px] font-semibold transition';
 
@@ -373,8 +395,9 @@ const SEARCH_ALIASES: Record<string, string> = {postgres: 'sql', postgresql: 'sq
 
 /**
  * What the search reads, lower-cased. `own`: the scenario and the step it practises (brief, flaws,
- * test idea, follow-ups, the step's title and technology, the course's name). `course`: the course
- * around it (its one-liner and the technologies all its steps use).
+ * test idea, follow-ups, the step's title and technology, the course's name). `course`: the course's
+ * one-liner. Not the technologies its other steps use: every course uses all four, so a search for
+ * one would list every scenario.
  */
 interface SearchEntry {
   own: string;
@@ -399,9 +422,7 @@ const searchEntry = (scenario: ListedMockScenario): SearchEntry => {
     ]
       .join('\n')
       .toLowerCase(),
-    course: [scenario.problem.tagline, ...scenario.problem.concepts.map(c => `${c} ${CONCEPT_LABEL[c]}`)]
-      .join('\n')
-      .toLowerCase(),
+    course: scenario.problem.tagline.toLowerCase(),
   };
 };
 
@@ -414,8 +435,8 @@ const wordPattern = (word: string): RegExp => {
 
 /**
  * How well a scenario matches the search: -1 when a word is in neither its own text nor its
- * course's, else how many words its own text holds, so the scenarios about a technology come
- * before those whose course merely uses it.
+ * course's one-liner, else how many words its own text holds, so the scenarios about a technology
+ * come before those whose course merely mentions it.
  */
 const searchRank = (entry: SearchEntry, patterns: readonly RegExp[]): number => {
   let own = 0;
@@ -599,14 +620,16 @@ ResumeBanner.displayName = 'ResumeBanner';
 
 /**
  * The setup page's list: a search pill and the six signals to narrow by, then the cards in threes.
- * `opening`: the scenario whose course is on its way; `failed`: the last one did not arrive.
+ * `opening`: the scenario whose course is on its way; `failed`: the last one did not arrive;
+ * `missing`: the scenario the address named, which no longer exists.
  */
 const ScenarioPicker: FC<{
   scenarios: readonly ListedMockScenario[];
   opening: string | null;
   failed: boolean;
+  missing: string | null;
   onStart: (s: ListedMockScenario) => void;
-}> = memo(({scenarios, opening, failed, onStart}) => {
+}> = memo(({scenarios, opening, failed, missing, onStart}) => {
   const [q, setQ] = useState('');
   const [on, setOn] = useState<readonly string[]>([]);
   const [difficulty, setDifficulty] = useState<Difficulty | 'all'>('all');
@@ -651,7 +674,7 @@ const ScenarioPicker: FC<{
   return (
     <div className="mx-auto w-full max-w-5xl px-5 pb-10 pt-6">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label className="bg-ink-800 text-ink-400 focus-within:bg-ink-700 flex h-10 w-full items-center gap-2 rounded-full px-4 transition sm:w-72">
+        <label className="bg-ink-800 text-ink-400 focus-within:bg-ink-700 focus-within:ring-danger-400 flex h-10 w-full items-center gap-2 rounded-full px-4 transition focus-within:ring-2 sm:w-72">
           <SearchIcon />
           <input
             aria-label="search scenarios"
@@ -663,23 +686,27 @@ const ScenarioPicker: FC<{
           />
         </label>
         <span className="text-ink-300 ml-auto flex items-center gap-2 text-[13px]">
-          {filtering ? (
-            <>
-              <span>
+          {/* One polite region for the count, so a search or a filter says what it left (none, too). */}
+          <span role="status">
+            {filtering ? (
+              <>
                 <span className="font-code text-ink-100">{visible.length}</span> of {scenarios.length}
-              </span>
-              <button
-                className="text-danger-300 hover:text-danger-200 text-[12px] transition"
-                onClick={clear}
-                type="button">
-                clear
-              </button>
-            </>
-          ) : (
-            <span>
-              <span className="font-code text-ink-100">{scenarios.length}</span> scenarios
-            </span>
-          )}
+                <span className="sr-only"> scenarios match</span>
+              </>
+            ) : (
+              <>
+                <span className="font-code text-ink-100">{scenarios.length}</span> scenarios
+              </>
+            )}
+          </span>
+          {filtering ? (
+            <button
+              className="text-danger-300 hover:text-danger-200 text-[12px] transition"
+              onClick={clear}
+              type="button">
+              clear
+            </button>
+          ) : null}
         </span>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -737,6 +764,13 @@ const ScenarioPicker: FC<{
           </details>
         </div>
       </div>
+      {missing !== null ? (
+        <p
+          className="border-warning-400/40 bg-warning-400/10 text-warning-300 mb-4 rounded-xl border px-4 py-3 text-[12px]"
+          role="alert">
+          No scenario is called “{missing}”: it may have been renamed or removed. Pick one below.
+        </p>
+      ) : null}
       {failed ? (
         <p
           className="border-danger-400/40 bg-danger-400/10 text-danger-200 mb-4 rounded-xl border px-4 py-3 text-[12px]"
@@ -746,7 +780,7 @@ const ScenarioPicker: FC<{
       ) : null}
       {visible.length > 0 && !aboutIt ? (
         <p className="text-ink-300 mb-4 text-[12px] leading-5">
-          No scenario is about “{q.trim()}” itself; these come from courses that use it in another step.
+          No scenario is about “{q.trim()}” itself; these come from courses that mention it.
         </p>
       ) : null}
       {visible.length === 0 ? (
@@ -852,6 +886,17 @@ const MockInterview: FC = memo(() => {
   const logRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const nextMessage = useRef(1);
+  /** The scenario `?scenario=` named that no scenario has: the picker says so. */
+  const [missing, setMissing] = useState<string | null>(null);
+  /** The editor and the Markdown renderer, a chunk of their own fetched once a scenario opens. */
+  const [panes, setPanes] = useState<MockPanes | null>(loadedMockPanes);
+  const [panesFailed, setPanesFailed] = useState(false);
+  const [panesTries, setPanesTries] = useState(0);
+  const editorView = useRef<EditorView | null>(null);
+  /** The clock has just started: the editor takes focus once it is on screen, not the page behind the closed dialog. */
+  const focusOnStart = useRef(false);
+  /** The report's attempt, with the follow-up answers as typed, is in storage: leaving can drop the session. */
+  const recorded = useRef(false);
 
   const code = codeByLanguage?.[language] ?? '';
   const secondsLeft = deadline === null ? (scenario?.minutes ?? 0) * 60 : secondsLeftAt(deadline, endedAt, now);
@@ -920,6 +965,37 @@ const MockInterview: FC = memo(() => {
     }
   }, [phase, scenario, language]);
 
+  // The editor and the brief's Markdown load beside the runtime, from the start dialog on, so the
+  // patch is on screen as soon as the clock starts; the picker never downloads them.
+  useEffect(() => {
+    if (phase === 'setup' || panes !== null) return undefined;
+    let live = true;
+    setPanesFailed(false);
+    loadMockPanes().then(
+      loaded => {
+        if (live) setPanes(loaded);
+      },
+      () => {
+        if (live) setPanesFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [phase, panes, panesTries]);
+  const retryPanes = useCallback(() => setPanesTries(n => n + 1), []);
+
+  // The clock has started: the editor takes the focus the closed dialog left on the page. A frame
+  // later, so it lands on the editor view that stays (development mounts effects twice).
+  useEffect(() => {
+    if (phase !== 'running' || panes === null || !focusOnStart.current) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      focusOnStart.current = false;
+      editorView.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [phase, panes]);
+
   // The report grades the code on screen: a submission's verdict when it graded this code, a fresh run otherwise.
   useEffect(() => {
     if (phase !== 'report' || scenario === null || verdictCode === code) return;
@@ -933,24 +1009,30 @@ const MockInterview: FC = memo(() => {
     });
   }, [phase, scenario, language, code, verdictCode]);
 
-  // A graded report is an attempt: kept per scenario (updated, not duplicated, when the report is reopened).
+  // A graded report is an attempt: kept per scenario (updated, not duplicated, when the report is
+  // reopened or an answer changes), with the follow-up answers, so leaving the report keeps them.
   useEffect(() => {
     if (phase !== 'report' || scenario === null || deadline === null || endedAt === null) return;
     if (verdict === null || verdictCode !== code) return;
-    setHistory(
-      recordMockAttempt(scenario.id, {
-        startedAt: deadline - scenario.minutes * 60_000,
-        language,
-        accepted: verdict.accepted,
-        passed: verdict.passed,
-        total: verdict.total,
-        seconds: scenario.minutes * 60 - secondsLeftAt(deadline, endedAt, endedAt),
-        submissions: attempts,
-        hints,
-        read: verdict.run === undefined,
-      }),
-    );
-  }, [phase, scenario, deadline, endedAt, verdict, verdictCode, code, language, attempts, hints]);
+    const answers = scenario.followUps.flatMap((question, index) => {
+      const answer = followUps[index] ?? '';
+      return answer.trim() === '' ? [] : [{question, answer}];
+    });
+    const {attempts: list, stored} = recordMockAttempt(scenario.id, {
+      startedAt: deadline - scenario.minutes * 60_000,
+      language,
+      accepted: verdict.accepted,
+      passed: verdict.passed,
+      total: verdict.total,
+      seconds: scenario.minutes * 60 - secondsLeftAt(deadline, endedAt, endedAt),
+      submissions: attempts,
+      hints,
+      read: verdict.run === undefined,
+      ...(answers.length > 0 ? {answers} : {}),
+    });
+    recorded.current = stored;
+    setHistory(list);
+  }, [phase, scenario, deadline, endedAt, verdict, verdictCode, code, language, attempts, hints, followUps]);
 
   // The session is saved as it changes, so Back, a reload, the logo or the mode switch never lose it.
   useEffect(() => {
@@ -1024,6 +1106,7 @@ const MockInterview: FC = memo(() => {
       setPromptText(null);
       nextMessage.current = 1;
       setMessages([]);
+      recorded.current = false;
       setPhase('ready');
     },
     [setRevealed],
@@ -1055,6 +1138,7 @@ const MockInterview: FC = memo(() => {
       setPromptText(null);
       nextMessage.current = session.messages.reduce((max, message) => Math.max(max, message.id), 0) + 1;
       setMessages(session.messages);
+      recorded.current = false;
       setPhase(session.phase);
     },
     [setRevealed],
@@ -1085,10 +1169,11 @@ const MockInterview: FC = memo(() => {
 
   /**
    * Back to the picker from the page's own buttons: a step back in history when the picker pushed
-   * this address. A running session stays saved; a report left this way is done with.
+   * this address. A running session stays saved; a report left this way is done with once its
+   * attempt and answers are in the history, and stays saved (the picker offers it) until then.
    */
   const backToSetup = useCallback(() => {
-    if (phaseRef.current === 'report') clearMockSession();
+    if (phaseRef.current === 'report' && recorded.current) clearMockSession();
     if (pushedFromPicker.current) {
       pushedFromPicker.current = false;
       Router.back();
@@ -1126,12 +1211,14 @@ const MockInterview: FC = memo(() => {
   useEffect(() => {
     if (!router.isReady || urlScenario === shownId.current) return;
     shownId.current = urlScenario;
+    setMissing(null);
     if (urlScenario === null) {
       leave();
       return;
     }
     const listed = listedMockScenarios.find(s => s.id === urlScenario);
     if (listed === undefined) {
+      setMissing(urlScenario);
       shownId.current = null;
       void Router.replace('/mock-interview', undefined, {shallow: true, scroll: false});
       return;
@@ -1195,7 +1282,7 @@ const MockInterview: FC = memo(() => {
         : undefined;
     setDialogPhase('ready');
     void openDialog({
-      title: 'Start the timed assessment?',
+      title: 'Start the timed session?',
       body: (
         <ScenarioBrief
           initial={scenario.defaultLanguage}
@@ -1220,6 +1307,7 @@ const MockInterview: FC = memo(() => {
       setNow(at);
       setEndedAt(null);
       setDeadline(at + scenario.minutes * 60_000);
+      focusOnStart.current = true;
       setPhase('running');
       say('Here is the patch as it shipped. It passes the happy path. Debug it before you trust it.');
     });
@@ -1393,7 +1481,8 @@ const MockInterview: FC = memo(() => {
       return;
     }
     const flaw = flaws[index];
-    reveal(`flaw:${flaw.id}`, `A flaw in the patch (${index + 1} of ${flaws.length}): ${flaw.title}.\n${flaw.detail}`);
+    // A flaw is a check the patch fails, so the message names the requirement it misses.
+    reveal(`flaw:${flaw.id}`, `Missing (${index + 1} of ${flaws.length}): ${flaw.title}.\n${flaw.detail}`);
   }, [flaws, reveal, showMessage]);
 
   const onTestIdea = useCallback(() => {
@@ -1403,11 +1492,14 @@ const MockInterview: FC = memo(() => {
   const onCopyPrompt = useCallback(async () => {
     if (scenario === null) return;
     const prompt = [
-      'You are my AI pair in a timed coding interview. Review the code against the task.',
+      'You are my AI pair in a timed coding interview. Review the code against the brief and the task.',
       'List the failure modes first, then propose the smallest correct fix. Do not assume the code is correct.',
       '',
-      '## Task',
-      scenario.step.task,
+      '## Brief',
+      scenario.prompt,
+      '',
+      // The step's task opens with its own `## Task` heading.
+      scenario.step.task.trim(),
       '',
       `## Current code (${LANGUAGE_LABEL[language]})`,
       '```',
@@ -1425,7 +1517,7 @@ const MockInterview: FC = memo(() => {
     if (copied) window.setTimeout(() => setPromptCopied(false), 2500);
     say(
       copied
-        ? 'Copied a review prompt with the task and your current code. If the clipboard is empty, copy it from the prompt panel.'
+        ? 'Copied a review prompt with the brief, the task and your current code. If the clipboard is empty, copy it from the prompt panel.'
         : 'The clipboard was blocked. The prompt is in the panel below; select it and copy it into your own assistant.',
       'ai',
       copied ? undefined : 'warn',
@@ -1502,13 +1594,14 @@ const MockInterview: FC = memo(() => {
     const savedTitle = saved === null ? undefined : listedMockScenarios.find(s => s.id === saved.scenarioId)?.title;
     return (
       <div className="leetbuild-playground bg-ink-900 text-ink-100 flex h-dvh flex-col overflow-hidden">
+        <SkipLink />
         <header className="border-ink-700 bg-ink-950/60 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
           <Link className="shrink-0" href="/">
             <BrandLockup />
           </Link>
           <ModeSwitch mode="mock" />
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto" ref={mainRef}>
+        <main className="min-h-0 flex-1 overflow-y-auto outline-none" id={CONTENT_ID} ref={mainRef} tabIndex={-1}>
           <div className="border-ink-700 relative overflow-hidden border-b">
             <div
               aria-hidden
@@ -1547,7 +1640,13 @@ const MockInterview: FC = memo(() => {
               </div>
             </div>
           </div>
-          <ScenarioPicker failed={openFailed} onStart={openCard} opening={opening} scenarios={listedMockScenarios} />
+          <ScenarioPicker
+            failed={openFailed}
+            missing={missing}
+            onStart={openCard}
+            opening={opening}
+            scenarios={listedMockScenarios}
+          />
         </main>
         {pickerDialog}
       </div>
@@ -1558,6 +1657,14 @@ const MockInterview: FC = memo(() => {
   /** The verdict of the code on screen, once graded: a submission's, or the report's final run. */
   const graded = verdict !== null && verdictCode === code ? verdict : null;
   const timeUp = secondsLeft === 0;
+  /** The clock's live line: it changes only at these thresholds, so a screen reader hears each once. */
+  const clockNotice = timeUp
+    ? 'Time is up.'
+    : secondsLeft <= 60
+    ? 'One minute left.'
+    : secondsLeft <= 300
+    ? 'Five minutes left.'
+    : '';
   const outcome = graded === null ? 'Grading…' : graded.accepted ? 'Accepted' : timeUp ? 'Time’s up' : 'Not accepted';
   const used = scenario.minutes * 60 - secondsLeft;
   const step = scenario.step;
@@ -1572,6 +1679,7 @@ const MockInterview: FC = memo(() => {
   if (phase === 'report') {
     return (
       <div className="leetbuild-playground bg-ink-900 text-ink-100 flex h-dvh flex-col overflow-hidden">
+        <SkipLink />
         <header className="border-ink-700 bg-ink-950/60 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
           <Link className="shrink-0" href="/">
             <BrandLockup />
@@ -1582,7 +1690,7 @@ const MockInterview: FC = memo(() => {
             ← all scenarios
           </button>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto" ref={mainRef}>
+        <main className="min-h-0 flex-1 overflow-y-auto outline-none" id={CONTENT_ID} ref={mainRef} tabIndex={-1}>
           <div className="mx-auto w-full max-w-4xl space-y-5 px-5 py-8">
             <div>
               <p className="text-danger-300 text-[11px] font-bold uppercase tracking-wider">Mock interview report</p>
@@ -1654,20 +1762,27 @@ const MockInterview: FC = memo(() => {
               </summary>
               {codeOpen ? (
                 <div className="border-ink-700 flex h-[28rem] flex-col border-t">
-                  <StepEditor
-                    className="min-h-0 flex-1"
-                    label={`${fileName(step.file, language)}, your final code`}
-                    language={language}
-                    original={code === starter ? null : starter}
-                    readOnly
-                    value={code}
-                  />
+                  {panes === null ? (
+                    <PanesPending failed={panesFailed} retry={retryPanes} what="your final code" />
+                  ) : (
+                    <panes.StepEditor
+                      className="min-h-0 flex-1"
+                      label={`${fileName(step.file, language)}, your final code`}
+                      language={language}
+                      original={code === starter ? null : starter}
+                      readOnly
+                      value={code}
+                    />
+                  )}
                 </div>
               ) : null}
             </details>
             <div className="border-ink-700 bg-ink-850 rounded-xl border p-5">
               <p className="text-danger-200 text-[12px] font-bold uppercase tracking-wide">Follow-up questions</p>
-              <p className="text-ink-400 mt-2 text-[12px] leading-6">Write the shape of your answer, not an essay.</p>
+              <p className="text-ink-400 mt-2 text-[12px] leading-6">
+                Write the shape of your answer, not an essay: up to {ANSWER_LIMIT} characters each, kept with this
+                attempt in this browser.
+              </p>
               <div className="mt-3 space-y-3">
                 {scenario.followUps.map((question, index) => (
                   <label className="block" key={question}>
@@ -1676,6 +1791,7 @@ const MockInterview: FC = memo(() => {
                     </span>
                     <textarea
                       className="border-ink-600 bg-ink-900 text-ink-100 focus:border-danger-400 mt-2 min-h-20 w-full resize-y rounded-lg border p-2.5 text-[13px] leading-6 outline-none"
+                      maxLength={ANSWER_LIMIT}
                       onChange={event => setFollowUps(current => ({...current, [index]: event.target.value}))}
                       placeholder="Your answer…"
                       value={followUps[index] ?? ''}
@@ -1699,7 +1815,11 @@ const MockInterview: FC = memo(() => {
                 Debrief · what a strong answer sounds like
               </summary>
               <div className="mt-2">
-                <Markdown source={step.debrief} />
+                {panes === null ? (
+                  <PanesPending failed={panesFailed} retry={retryPanes} what="the debrief" />
+                ) : (
+                  <panes.Markdown source={step.debrief} />
+                )}
               </div>
             </details>
             {history.length > 0 ? (
@@ -1707,7 +1827,7 @@ const MockInterview: FC = memo(() => {
                 <p className="text-danger-200 text-[12px] font-bold uppercase tracking-wide">
                   Your attempts at this scenario
                 </p>
-                <p className="text-ink-400 mt-1 text-[12px]">Kept in this browser only.</p>
+                <p className="text-ink-400 mt-1 text-[12px]">Kept in this browser only, with your follow-up answers.</p>
                 <div className="mt-3 overflow-x-auto">
                   <table className="w-full min-w-[34rem] text-left text-[12px]">
                     <thead className="text-ink-400 text-[11px] uppercase tracking-wider">
@@ -1724,36 +1844,57 @@ const MockInterview: FC = memo(() => {
                     <tbody className="font-code">
                       {history.map(attempt => {
                         const current = deadline !== null && attempt.startedAt === deadline - scenario.minutes * 60_000;
+                        // This attempt's answers are the fields above; an earlier one's open under its row.
+                        const answers = current ? [] : attempt.answers ?? [];
                         return (
-                          <tr
-                            className={`border-ink-700 border-t ${current ? 'text-ink-50' : 'text-ink-200'}`}
-                            key={attempt.startedAt}>
-                            <td className="py-1.5 pr-3">
-                              {new Date(attempt.startedAt).toLocaleString(undefined, {
-                                dateStyle: 'medium',
-                                timeStyle: 'short',
-                              })}
-                              {current ? <span className="text-danger-300 ml-2 font-sans">this one</span> : null}
-                              {attempt === best && history.length > 1 ? (
-                                <span className="text-success-300 ml-2 font-sans">best</span>
-                              ) : null}
-                            </td>
-                            <td className="py-1.5 pr-3">
-                              {attempt.language !== null ? LANGUAGE_LABEL[attempt.language] : null}
-                            </td>
-                            <td className={`py-1.5 pr-3 ${attempt.accepted ? 'text-success-300' : ''}`}>
-                              {attempt.accepted ? 'Accepted' : 'Not accepted'}
-                              {attempt.read === true ? (
-                                <span className="text-warning-300 ml-1.5 font-sans">read, not run</span>
-                              ) : null}
-                            </td>
-                            <td className="py-1.5 pr-3">
-                              {attempt.passed}/{attempt.total}
-                            </td>
-                            <td className="py-1.5 pr-3">{formatClock(attempt.seconds)}</td>
-                            <td className="py-1.5 pr-3">{attempt.submissions}</td>
-                            <td className="py-1.5">{attempt.hints}</td>
-                          </tr>
+                          <Fragment key={attempt.startedAt}>
+                            <tr className={`border-ink-700 border-t ${current ? 'text-ink-50' : 'text-ink-200'}`}>
+                              <td className="py-1.5 pr-3">
+                                {new Date(attempt.startedAt).toLocaleString(undefined, {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                })}
+                                {current ? <span className="text-danger-300 ml-2 font-sans">this one</span> : null}
+                                {attempt === best && history.length > 1 ? (
+                                  <span className="text-success-300 ml-2 font-sans">best</span>
+                                ) : null}
+                              </td>
+                              <td className="py-1.5 pr-3">
+                                {attempt.language !== null ? LANGUAGE_LABEL[attempt.language] : null}
+                              </td>
+                              <td className={`py-1.5 pr-3 ${attempt.accepted ? 'text-success-300' : ''}`}>
+                                {attempt.accepted ? 'Accepted' : 'Not accepted'}
+                                {attempt.read === true ? (
+                                  <span className="text-warning-300 ml-1.5 font-sans">read, not run</span>
+                                ) : null}
+                              </td>
+                              <td className="py-1.5 pr-3">
+                                {attempt.passed}/{attempt.total}
+                              </td>
+                              <td className="py-1.5 pr-3">{formatClock(attempt.seconds)}</td>
+                              <td className="py-1.5 pr-3">{attempt.submissions}</td>
+                              <td className="py-1.5">{attempt.hints}</td>
+                            </tr>
+                            {answers.length > 0 ? (
+                              <tr className="text-ink-200">
+                                <td className="pb-2 font-sans" colSpan={7}>
+                                  <details>
+                                    <summary className="text-ink-300 hover:text-ink-50 cursor-pointer text-[11px] transition">
+                                      {plural(answers.length, 'follow-up answer')}
+                                    </summary>
+                                    <dl className="mt-1.5 space-y-2 text-[12px] leading-5">
+                                      {answers.map(({question, answer}) => (
+                                        <div key={question}>
+                                          <dt className="text-ink-400">{question}</dt>
+                                          <dd className="text-ink-100 mt-0.5 whitespace-pre-wrap">{answer}</dd>
+                                        </div>
+                                      ))}
+                                    </dl>
+                                  </details>
+                                </td>
+                              </tr>
+                            ) : null}
+                          </Fragment>
                         );
                       })}
                     </tbody>
@@ -1796,6 +1937,7 @@ const MockInterview: FC = memo(() => {
 
   return (
     <div className="leetbuild-playground bg-ink-900 text-ink-100 flex h-dvh flex-col overflow-hidden">
+      <SkipLink />
       <header className="border-ink-700 bg-ink-950/60 flex shrink-0 flex-col border-b">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
           <Link className="shrink-0" href="/">
@@ -1816,23 +1958,36 @@ const MockInterview: FC = memo(() => {
               {scenario.title}
             </h1>
           </div>
-          {runtimeHarness(step, language) !== undefined ? (
+          {/* Behind the start dialog the page is concealed: the dialog's own badge is the one that speaks. */}
+          {!sealed && runtimeHarness(step, language) !== undefined ? (
             <RuntimeBadge language={language} runtime={runtimeStatus} />
           ) : null}
           <span
+            aria-label="time left"
             className={`font-code rounded-full border px-2.5 py-1 text-[12px] font-semibold ${
               secondsLeft <= 120
                 ? 'border-danger-400/60 bg-danger-400/10 text-danger-300'
                 : 'border-ink-600 text-ink-100'
-            }`}>
+            }`}
+            role="timer">
             {formatClock(secondsLeft)}
+          </span>
+          <span className="sr-only" role="status">
+            {clockNotice}
           </span>
           <button className={ghostButtonClass} onClick={onFinish} type="button">
             <span className="sm:hidden">Finish</span>
             <span className="hidden sm:inline">Finish &amp; report</span>
           </button>
-          <button className={MOCK_PRIMARY} disabled={grading} onClick={onSubmit} type="button">
-            {grading ? 'Running…' : 'Submit ⌘⏎'}
+          {/* aria-disabled, not disabled: a disabled button drops the focus Submit had to the page. */}
+          <button aria-disabled={grading} className={MOCK_PRIMARY} onClick={onSubmit} type="button">
+            {grading ? (
+              'Running…'
+            ) : (
+              <>
+                Submit<span className="hidden sm:inline"> {mod('⏎')}</span>
+              </>
+            )}
           </button>
         </div>
         <div aria-hidden className="bg-ink-800 h-0.5 w-full">
@@ -1846,9 +2001,11 @@ const MockInterview: FC = memo(() => {
       </header>
 
       <main
-        className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden"
+        className="min-h-0 flex-1 overflow-y-auto outline-none lg:flex lg:overflow-hidden"
+        id={CONTENT_ID}
         ref={mainRef}
-        style={{'--mock-brief': `${layout.brief * 100}%`, '--mock-pair': `${layout.pair * 100}%`} as CSSProperties}>
+        style={{'--mock-brief': `${layout.brief * 100}%`, '--mock-pair': `${layout.pair * 100}%`} as CSSProperties}
+        tabIndex={-1}>
         <section className="border-ink-700 bg-ink-950/40 min-h-0 border-b p-5 lg:h-full lg:w-[var(--mock-brief)] lg:shrink-0 lg:overflow-y-auto lg:border-b-0">
           <p className="text-danger-300 text-[11px] font-bold uppercase tracking-wider">{scenario.role}</p>
           {sealed ? (
@@ -1879,7 +2036,11 @@ const MockInterview: FC = memo(() => {
                   </span>
                 </summary>
                 <div className="border-ink-700 border-t px-4 py-3">
-                  <Markdown source={step.task} />
+                  {panes === null ? (
+                    <PanesPending failed={panesFailed} retry={retryPanes} what="the requirements" />
+                  ) : (
+                    <panes.Markdown source={step.task} />
+                  )}
                 </div>
               </details>
             </>
@@ -1908,8 +2069,12 @@ const MockInterview: FC = memo(() => {
             <div className="min-h-0 flex-1 p-4">
               <Sealed lines={12} note="The patch loads when the clock starts." />
             </div>
+          ) : panes === null ? (
+            <div className="min-h-0 flex-1">
+              <PanesPending failed={panesFailed} retry={retryPanes} what="the editor" />
+            </div>
           ) : (
-            <StepEditor
+            <panes.StepEditor
               baseline={codeFor(scenario.step, language).starter}
               className="min-h-0 flex-1"
               fileKey={`${scenario.id}:${language}`}
@@ -1919,6 +2084,7 @@ const MockInterview: FC = memo(() => {
               onSubmit={onSubmit}
               resetKey={editorReset}
               value={code}
+              viewRef={editorView}
             />
           )}
           {grading ? (
@@ -1941,7 +2107,7 @@ const MockInterview: FC = memo(() => {
                 offline pair
               </p>
             </div>
-            <span className="font-code text-ink-400 text-[11px]">{hints} hints used</span>
+            <span className="font-code text-ink-400 text-[11px]">{plural(hints, 'hint')} used</span>
           </div>
           <div className="grid shrink-0 grid-cols-2 gap-2 p-3 pb-2">
             <button

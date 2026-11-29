@@ -94,6 +94,15 @@ export function clearMockSession(): void {
 export const secondsLeftAt = (deadline: number, endedAt: number | null, at: number): number =>
   Math.max(0, Math.ceil((deadline - (endedAt ?? at)) / 1000));
 
+/** A follow-up question and the answer typed under it in the report. */
+export interface MockAnswer {
+  question: string;
+  answer: string;
+}
+
+/** The longest follow-up answer kept, in characters: the report's fields stop there, so storage stays bounded. */
+export const ANSWER_LIMIT = 1000;
+
 /** A finished attempt at a scenario, as its report graded it. */
 export interface MockAttempt {
   /** When the clock started, in `Date.now()` milliseconds: the attempt's identity. */
@@ -109,11 +118,21 @@ export interface MockAttempt {
   hints: number;
   /** Graded by reading the code (a language that does not run here), not by running it. */
   read?: boolean;
+  /** The follow-ups answered, with their questions as asked then; absent on records from before answers were kept. */
+  answers?: MockAnswer[];
 }
 
 const HISTORY_KEY = 'leetbuild:mock-history';
 /** Attempts kept per scenario, newest first. */
 const HISTORY_LIMIT = 20;
+
+/** A saved answer, repaired: trimmed to `ANSWER_LIMIT`; malformed or blank is dropped. */
+const toAnswer = (value: unknown): MockAnswer[] => {
+  if (typeof value !== 'object' || value === null) return [];
+  const {question, answer} = value as Partial<MockAnswer>;
+  if (typeof question !== 'string' || typeof answer !== 'string' || answer.trim() === '') return [];
+  return [{question, answer: answer.slice(0, ANSWER_LIMIT)}];
+};
 
 /** A saved attempt, repaired: a language the site no longer offers becomes null; malformed is null. */
 const toAttempt = (value: unknown): MockAttempt | null => {
@@ -140,6 +159,8 @@ const toAttempt = (value: unknown): MockAttempt | null => {
     hints: a.hints,
   };
   if (a.read === true) attempt.read = true;
+  const answers = Array.isArray(a.answers) ? a.answers.flatMap(toAnswer) : [];
+  if (answers.length > 0) attempt.answers = answers;
   return attempt;
 };
 
@@ -160,18 +181,24 @@ export function loadMockHistory(): Record<string, MockAttempt[]> {
   }
 }
 
-/** Record (or update, by `startedAt`) an attempt at `scenarioId`; returns the scenario's attempts. */
-export function recordMockAttempt(scenarioId: string, attempt: MockAttempt): MockAttempt[] {
+/**
+ * Record (or update, by `startedAt`) an attempt at `scenarioId`: the scenario's attempts, and whether
+ * they reached storage (a full or blocked storage keeps them for this page only).
+ */
+export function recordMockAttempt(
+  scenarioId: string,
+  attempt: MockAttempt,
+): {attempts: MockAttempt[]; stored: boolean} {
   const history = loadMockHistory();
-  const list = [attempt, ...(history[scenarioId] ?? []).filter(a => a.startedAt !== attempt.startedAt)]
+  const attempts = [attempt, ...(history[scenarioId] ?? []).filter(a => a.startedAt !== attempt.startedAt)]
     .sort((a, b) => b.startedAt - a.startedAt)
     .slice(0, HISTORY_LIMIT);
   try {
-    window.localStorage.setItem(HISTORY_KEY, JSON.stringify({...history, [scenarioId]: list}));
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify({...history, [scenarioId]: attempts}));
+    return {attempts, stored: true};
   } catch {
-    // Storage full or blocked: the report still shows this attempt.
+    return {attempts, stored: false};
   }
-  return list;
 }
 
 /** The best of `attempts`: accepted before not, run before read, then more checks, then less time. */

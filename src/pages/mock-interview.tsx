@@ -17,7 +17,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL;
 const MockInterview = dynamic(() => import('@/components/MockInterview'), {
   loading: () => (
     <div className="bg-ink-900 text-ink-300 flex h-dvh items-center justify-center">
-      <span className="animate-pulse text-sm">loading the mock interview…</span>
+      <span className="animate-pulse text-sm motion-reduce:animate-none">loading the mock interview…</span>
     </div>
   ),
   ssr: false,

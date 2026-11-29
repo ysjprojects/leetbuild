@@ -19,7 +19,7 @@ export interface DialogSpec {
   wide?: boolean;
   /** A figure: the widest panel, body scrolls. */
   figure?: boolean;
-  /** The page behind is what is being confirmed (a timed assessment about to start): the backdrop blurs and darkens it. */
+  /** The page behind is what is being confirmed (a timed session about to start): the backdrop blurs and darkens it. */
   conceal?: boolean;
 }
 
