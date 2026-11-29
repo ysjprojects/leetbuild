@@ -247,10 +247,21 @@ RuntimeBadge.displayName = 'RuntimeBadge';
 /**
  * A compact pass/fail list, used both while the clock runs and in the report: for a failed check,
  * what the run observed, then what the check is for. A verdict with no run read the code instead,
- * and says so: there, passing means the code has the expected shape, not that it works.
+ * and says so: there, passing means the code has the expected shape, not that it works. While the
+ * clock runs, a failing check that `What's missing?` has not named (`unnamed`) shows only what the
+ * run observed: its title and detail are the hint, and a submission must not hand them out free.
+ * Details are Markdown, drawn as such once the scenario's panes are in.
  */
-const CheckResults: FC<{verdict: Verdict; title: string; language: Language}> = memo(({verdict, title, language}) => {
+const CheckResults: FC<{
+  verdict: Verdict;
+  title: string;
+  language: Language;
+  panes: MockPanes | null;
+  unnamed?: ReadonlySet<string>;
+}> = memo(({verdict, title, language, panes, unnamed}) => {
   const common = commonMessage(verdict);
+  const concealed = (result: CheckResult): boolean => !result.passed && unnamed !== undefined && unnamed.has(result.id);
+  const hidden = verdict.results.filter(concealed).length;
   return (
     <div className="border-ink-700 bg-ink-850 rounded-xl border p-4">
       <p className="text-ink-100 flex items-baseline justify-between gap-3 text-[13px] font-bold">
@@ -271,26 +282,48 @@ const CheckResults: FC<{verdict: Verdict; title: string; language: Language}> = 
         </p>
       ) : null}
       <ul className="mt-3 space-y-2">
-        {verdict.results.map(result => (
-          <li className="flex gap-2.5 text-[12px] leading-6" key={result.id}>
-            <span className={result.passed ? 'text-success-300' : 'text-danger-300'}>{result.passed ? '✓' : '✗'}</span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-2">
-                <span className={result.passed ? 'text-ink-200' : 'text-ink-50 font-semibold'}>{result.title}</span>
-                <ShapeNote result={result} />
+        {verdict.results.map(result => {
+          const hide = concealed(result);
+          return (
+            <li className="flex gap-2.5 text-[12px] leading-6" key={result.id}>
+              <span aria-hidden className={result.passed ? 'text-success-300' : 'text-danger-300'}>
+                {result.passed ? '✓' : '✗'}
               </span>
-              {!result.passed ? (
-                <>
-                  {result.message !== undefined && result.message !== common ? (
-                    <span className="font-code text-danger-200 mt-1 block text-[11px] leading-5">{result.message}</span>
-                  ) : null}
-                  <span className="text-ink-400 mt-1 block text-[11px] leading-5">{result.detail}</span>
-                </>
-              ) : null}
-            </span>
-          </li>
-        ))}
+              <span className="sr-only">{result.passed ? 'passed:' : 'failed:'}</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                  {hide ? (
+                    <span className="text-ink-300 italic">A check the hints have not named</span>
+                  ) : (
+                    <span className={result.passed ? 'text-ink-200' : 'text-ink-50 font-semibold'}>{result.title}</span>
+                  )}
+                  <ShapeNote result={result} />
+                </span>
+                {!result.passed ? (
+                  <>
+                    {result.message !== undefined && result.message !== common ? (
+                      <span className="font-code text-danger-200 mt-1 block text-[11px] leading-5">
+                        {result.message}
+                      </span>
+                    ) : null}
+                    {hide ? null : (
+                      <span className="text-ink-400 mt-1 block text-[11px] leading-5">
+                        {panes === null ? result.detail : <panes.InlineMarkdown source={result.detail} />}
+                      </span>
+                    )}
+                  </>
+                ) : null}
+              </span>
+            </li>
+          );
+        })}
       </ul>
+      {hidden > 0 ? (
+        <p className="text-ink-400 mt-3 text-[11px] leading-5">
+          {hidden === 1 ? 'One failing check shows' : `${hidden} failing checks show`} only what the run observed:
+          What&apos;s missing? names {hidden === 1 ? 'it' : 'them'}, one hint each. The report names every check.
+        </p>
+      ) : null}
     </div>
   );
 });
@@ -1435,6 +1468,13 @@ const MockInterview: FC = memo(() => {
 
   const flaws = useMemo(() => (scenario === null ? [] : flawsOf(scenario)), [scenario]);
   const flawsShown = flaws.filter(flaw => revealed[`flaw:${flaw.id}`] !== undefined).length;
+  /** The flaws no hint has named yet: a submission shows only what the run observed for them. */
+  const unnamed = useMemo(
+    () => new Set(flaws.filter(flaw => revealed[`flaw:${flaw.id}`] === undefined).map(flaw => flaw.id)),
+    [flaws, revealed],
+  );
+  /** The AI pair's hint messages carry authored Markdown (check details, the test idea); the rest is plain text. */
+  const hintMessages = useMemo(() => new Set(Object.values(revealed)), [revealed]);
 
   /**
    * A free read of the code against the static checks. It never names a flaw the hints have not:
@@ -1723,11 +1763,13 @@ const MockInterview: FC = memo(() => {
                 runtime={runtimeStatus}
               />
             ) : (
-              <CheckResults language={language} title="What the checks found" verdict={graded} />
+              <CheckResults language={language} panes={panes} title="What the checks found" verdict={graded} />
             )}
             <div className="border-ink-700 bg-ink-850 rounded-xl border p-5">
               <p className="text-danger-200 text-[12px] font-bold uppercase tracking-wide">What the patch got wrong</p>
-              <p className="text-ink-200 mt-2 text-[13px] leading-6">{scenario.aiNote}</p>
+              <p className="text-ink-200 mt-2 text-[13px] leading-6">
+                {panes === null ? scenario.aiNote : <panes.InlineMarkdown source={scenario.aiNote} />}
+              </p>
               {graded !== null && !graded.accepted ? (
                 <p className="text-ink-400 mt-3 text-[12px] leading-6">
                   Retry and name the failure mode before you run the checks.
@@ -2094,7 +2136,13 @@ const MockInterview: FC = memo(() => {
             <GradingStatus className="border-ink-700 shrink-0 border-t px-3 py-2 text-[11px]" runtime={runtimeStatus} />
           ) : verdict !== null && !verdict.accepted ? (
             <div className="border-ink-700 max-h-[16rem] shrink-0 overflow-y-auto border-t p-2">
-              <CheckResults language={language} title="Latest submission" verdict={verdict} />
+              <CheckResults
+                language={language}
+                panes={panes}
+                title="Latest submission"
+                unnamed={unnamed}
+                verdict={verdict}
+              />
             </div>
           ) : null}
         </section>
@@ -2198,7 +2246,11 @@ const MockInterview: FC = memo(() => {
                 <span className="text-ink-400 mb-1 block text-[10px] font-bold uppercase tracking-wider">
                   {message.from === 'ai' ? 'AI pair' : 'you'}
                 </span>
-                {message.text}
+                {panes !== null && hintMessages.has(message.id) ? (
+                  <panes.InlineMarkdown source={message.text} />
+                ) : (
+                  message.text
+                )}
               </div>
             ))}
           </div>

@@ -74,16 +74,18 @@ page's mode card. A scenario opens with an interviewer brief and a flawed patch;
 has 20–25 minutes and an **offline AI pair**: _What's missing?_ names one flaw per click (a flaw is
 a check the patch fails) and _Test idea_ suggests one, each counted once as a hint and marked as
 one; _Review_ and the button that copies a review prompt for the learner's own AI assistant are
-free, and Review never names a flaw the hints have not. Submit grades the step as the
+free, and neither Review nor Submit names a flaw the hints have not. Submit grades the step as the
 course does: the step's runtime harness runs the patch in the browser (Python, TypeScript, Go, and
 C++ where the browser has WebAssembly stack switching) inside the course's system, every other step
 on its reference solution, and decides every check, with what the run observed under each failed
-one; the static checks stay a hint, as the AI pair's _Review_ (a reading of the code, not a run) and
-as a shape note where they disagree with the run, and decide only where nothing runs. The
-runtime starts loading as soon as a scenario's start dialog opens, and a badge beside the clock says
-whether it is ready, so the first Submit does not wait for its download. The clock counts down to a
-stored end time, so a frozen page or a background tab cannot stretch it. The editor's pane resizes
-(the widths are kept in `leetbuild:mock-layout`) and takes the same editor settings as practice.
+one (a failed check no hint has named shows only that observation; its name and detail wait for a
+hint or the report); the static checks stay a hint, as the AI pair's _Review_ (a reading of the
+code, not a run) and as a shape note where they disagree with the run, and decide only where
+nothing runs. The runtime starts loading as soon as a scenario's start dialog opens, and a badge
+beside the clock says whether it is ready, so the first Submit does not wait for its download. The
+clock counts down to a stored end time, so a frozen page or a background tab cannot stretch it. The
+editor's pane resizes (the widths are kept in `leetbuild:mock-layout`) and takes the same editor
+settings as practice.
 When the clock runs out or the learner finishes (_Finish & report_ asks first), the report grades
 the code on screen the same way. Accepted or not, the report shows the checks, the time used, what
 the patch got wrong, the final code as a diff against the patch, the step's failure-mode guides and
