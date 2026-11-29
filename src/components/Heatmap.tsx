@@ -53,9 +53,11 @@ export const ActivityHeatmap: FC<{days: Record<string, number>; today: string; s
         const column = Math.floor(i / 7);
         const row = weekday(cursor);
         if (row === 0 && cursor.getMonth() !== lastMonth) {
-          // Name a month at the column that starts it; skip a label that would collide with the previous one.
-          if (months.length === 0 || column - months[months.length - 1].column >= 3)
-            months.push({column, label: cursor.toLocaleDateString(undefined, {month: 'short'})});
+          // Name a month at the column that starts it. A label that would collide with the previous one is
+          // skipped, unless the previous is the first column's: that month is only partly shown, so it yields.
+          const label = cursor.toLocaleDateString(undefined, {month: 'short'});
+          if (months.length === 0 || column - months[months.length - 1].column >= 3) months.push({column, label});
+          else if (months.length === 1) months[0] = {column, label};
           lastMonth = cursor.getMonth();
         }
         cells.push({

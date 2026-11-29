@@ -340,7 +340,11 @@ function stepOfTheDay(
 const lastWorked = (attempt: StepAttempt): number =>
   Math.max(attempt.solvedAt ?? 0, ...(attempt.history ?? []).map(s => s.at));
 
-const worked = (attempt: StepAttempt): boolean =>
+/**
+ * Whether a step has been worked on at all: done, hinted or judged. A course with any such step is
+ * started — what "continue" on the landing page, the list's rows and its status filter all count.
+ */
+export const worked = (attempt: StepAttempt): boolean =>
   attempt.status !== 'open' || attempt.hints > 0 || attempt.wrong > 0 || (attempt.history?.length ?? 0) > 0;
 
 /** Where the landing page sends the learner next, and why. */

@@ -6,7 +6,7 @@ import {type Guide, downloadMarkdown, githubSlug, learnFileName, learnToMarkdown
 import {leetbuildHighlighter} from '@/lib/highlight';
 import {sourceCredit} from '@/lib/types';
 
-import {BrandLockup} from './LoadingScreen';
+import {BrandLockup, CONTENT_ID, SkipLink} from './LoadingScreen';
 import Markdown from './Markdown';
 import {ghostButtonClass, linkClass} from './paneShared';
 import ThemeToggle from './ThemeToggle';
@@ -157,7 +157,9 @@ const LearnPage: FC<{guide: Guide; steps?: readonly GuideStep[]}> = memo(({guide
   }, [guide]);
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-6">
+    // Room under the text for the narrow screens' back pill, so it never covers the end of the guide.
+    <div className={`mx-auto w-full max-w-6xl px-4 pt-6 ${from === null ? 'pb-6' : 'pb-20 lg:pb-6'}`}>
+      <SkipLink />
       <header className="flex flex-wrap items-center gap-3">
         <Link className="inline-flex" href="/">
           <BrandLockup />
@@ -167,78 +169,97 @@ const LearnPage: FC<{guide: Guide; steps?: readonly GuideStep[]}> = memo(({guide
         </span>
       </header>
 
-      <section className="mt-8">
-        {/* Back to the step it was opened from, when it was; always the course's description or the guides' index. */}
-        <div className="-ml-3 flex flex-wrap items-center gap-x-1">
-          {from !== null ? (
-            <Link className={ghostButtonClass} href={from.href}>
-              ← {from.label}
+      <main className="outline-none" id={CONTENT_ID} tabIndex={-1}>
+        <section className="mt-8">
+          {/* Back to the step it was opened from, when it was; always the course's description or the guides' index. */}
+          <div className="-ml-3 flex flex-wrap items-center gap-x-1">
+            {from !== null ? (
+              <Link className={ghostButtonClass} href={from.href}>
+                ← {from.label}
+              </Link>
+            ) : null}
+            <Link className={ghostButtonClass} href={guide.back.href}>
+              {from === null
+                ? `← ${guide.back.label}`
+                : guide.practice === undefined
+                ? 'course overview'
+                : 'all guides'}
             </Link>
-          ) : null}
-          <Link className={ghostButtonClass} href={guide.back.href}>
-            {from === null ? `← ${guide.back.label}` : guide.practice === undefined ? 'course overview' : 'all guides'}
-          </Link>
-        </div>
-        <h1 className="text-ink-50 mt-1 text-3xl font-extrabold leading-tight tracking-tight">{guide.title}</h1>
-        <p className="text-ink-300 mt-2 max-w-3xl text-[14px] leading-6">{guide.tagline}</p>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button className={ghostButtonClass} onClick={onDownload} title="The guide as Markdown" type="button">
-            ⤓ Download .md
-          </button>
-          <button
-            className={ghostButtonClass}
-            disabled={preparing}
-            onClick={onPdf}
-            title="The guide laid out for paper: figures, demos as notes, quiz answers printed"
-            type="button">
-            {preparing ? 'Preparing the PDF…' : '⤓ Download PDF'}
-          </button>
-        </div>
-      </section>
+          </div>
+          <h1 className="text-ink-50 mt-1 text-3xl font-extrabold leading-tight tracking-tight">{guide.title}</h1>
+          <p className="text-ink-300 mt-2 max-w-3xl text-[14px] leading-6">{guide.tagline}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button className={ghostButtonClass} onClick={onDownload} title="The guide as Markdown" type="button">
+              ⤓ Download .md
+            </button>
+            <button
+              className={ghostButtonClass}
+              disabled={preparing}
+              onClick={onPdf}
+              title="The guide laid out for paper: figures, demos as notes, quiz answers printed"
+              type="button">
+              {preparing ? 'Preparing the PDF…' : '⤓ Download PDF'}
+            </button>
+          </div>
+        </section>
 
-      <div className="mt-8 grid gap-10 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <nav aria-label="contents" className="lg:sticky lg:top-6 lg:self-start">
-          <p className="text-ink-400 text-[10px] font-bold uppercase tracking-wider">Contents</p>
-          <ol className="mt-2 space-y-1">
-            {sections.map((s, i) => (
-              <li key={s.id}>
-                <a
-                  className={`flex gap-2 text-[12px] leading-5 transition ${
-                    active === s.id ? 'text-ink-50 font-semibold' : 'text-ink-300 hover:text-ink-50'
-                  }`}
-                  href={`#${s.id}`}>
-                  <span className="font-code text-ink-400 w-4 shrink-0 text-right text-[11px] leading-5">{i + 1}</span>
-                  {s.title}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </nav>
-        {/* Running text holds to about 75 characters a line; figures, demos, code and tables use the full width. */}
-        <article className="min-w-0 max-w-4xl [&_[data-prose]]:max-w-[35em]">
-          <Markdown highlight={leetbuildHighlighter} renderWidget={renderWidget} source={guide.learn} />
-          {guide.practice !== undefined && guide.practice.length > 0 ? <Practice practice={guide.practice} /> : null}
-          {guide.sources.length > 0 ? (
-            <section className="border-ink-700 mt-10 border-t pt-4">
-              <p className="text-ink-400 text-[10px] font-bold uppercase tracking-wider">Sources</p>
-              <ul className="mt-2 space-y-1 text-[13px]">
-                {guide.sources.map(s => {
-                  const credit = sourceCredit(s);
-                  return (
-                    <li className="text-ink-300" key={s.url}>
-                      <a className={linkClass} href={s.url} rel="noreferrer" target="_blank">
-                        {s.title}
-                      </a>
-                      {credit === '' ? null : <span className="text-ink-400"> · {credit}</span>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
-        </article>
-      </div>
-    </main>
+        <div className="mt-8 grid gap-10 lg:grid-cols-[200px_minmax(0,1fr)]">
+          <div className="lg:sticky lg:top-6 lg:self-start">
+            {/* Opened at a section, the page starts scrolled past the back link above; this one stays in sight:
+                at the head of the sticky contents on a wide screen, a pill in the corner on a narrow one. */}
+            {from !== null ? (
+              <Link
+                className="border-ink-600 bg-ink-850 text-ink-200 hover:text-ink-50 fixed bottom-4 left-4 z-20 max-w-[calc(100%-2rem)] truncate rounded-full border px-3 py-1.5 text-[12px] font-semibold shadow-lg transition lg:static lg:mb-4 lg:block lg:max-w-none lg:whitespace-normal lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
+                href={from.href}>
+                ← {from.label}
+              </Link>
+            ) : null}
+            <nav aria-label="contents">
+              <p className="text-ink-400 text-[10px] font-bold uppercase tracking-wider">Contents</p>
+              <ol className="mt-2 space-y-1">
+                {sections.map((s, i) => (
+                  <li key={s.id}>
+                    <a
+                      className={`flex gap-2 text-[12px] leading-5 transition ${
+                        active === s.id ? 'text-ink-50 font-semibold' : 'text-ink-300 hover:text-ink-50'
+                      }`}
+                      href={`#${s.id}`}>
+                      <span className="font-code text-ink-400 w-4 shrink-0 text-right text-[11px] leading-5">
+                        {i + 1}
+                      </span>
+                      {s.title}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          </div>
+          {/* Running text holds to about 75 characters a line; figures, demos, code and tables use the full width. */}
+          <article className="min-w-0 max-w-4xl [&_[data-prose]]:max-w-[35em]">
+            <Markdown highlight={leetbuildHighlighter} renderWidget={renderWidget} source={guide.learn} />
+            {guide.practice !== undefined && guide.practice.length > 0 ? <Practice practice={guide.practice} /> : null}
+            {guide.sources.length > 0 ? (
+              <section className="border-ink-700 mt-10 border-t pt-4">
+                <p className="text-ink-400 text-[10px] font-bold uppercase tracking-wider">Sources</p>
+                <ul className="mt-2 space-y-1 text-[13px]">
+                  {guide.sources.map(s => {
+                    const credit = sourceCredit(s);
+                    return (
+                      <li className="text-ink-300" key={s.url}>
+                        <a className={linkClass} href={s.url} rel="noreferrer" target="_blank">
+                          {s.title}
+                        </a>
+                        {credit === '' ? null : <span className="text-ink-400"> · {credit}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
+          </article>
+        </div>
+      </main>
+    </div>
   );
 });
 LearnPage.displayName = 'LearnPage';

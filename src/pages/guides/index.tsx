@@ -3,7 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import {type FC, memo} from 'react';
 
-import {BrandLockup} from '@/components/LoadingScreen';
+import {BrandLockup, CONTENT_ID, SkipLink} from '@/components/LoadingScreen';
 import {ghostButtonClass} from '@/components/paneShared';
 import ThemeToggle from '@/components/ThemeToggle';
 import {practiceOf} from '@/data/guides';
@@ -33,7 +33,9 @@ interface Entry {
 const GuideCard: FC<{entry: Entry; number: number}> = memo(({entry, number}) => (
   <Link
     className="border-ink-700 bg-ink-850 hover:border-iris-400/60 group flex flex-col rounded-2xl border p-4 no-underline transition"
-    href={guidePath(entry.id)}>
+    href={guidePath(entry.id)}
+    // A screenful of cards would each fetch a guide page and its chunks up front; hover still prefetches.
+    prefetch={false}>
     <span className="flex items-center gap-2">
       <span className="font-code border-ink-600 text-ink-300 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-[11px] font-bold">
         {number}
@@ -61,15 +63,16 @@ const GuidesPage: FC<{entries: Entry[]}> = memo(({entries}) => (
       <meta content={DESCRIPTION} property="og:description" />
       <meta content="width=device-width, initial-scale=1" name="viewport" />
     </Head>
-    <main className="mx-auto w-full max-w-5xl px-4 py-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <Link className="inline-flex" href="/">
-          <BrandLockup />
-        </Link>
-        <span className="ml-auto flex items-center gap-2">
-          <ThemeToggle />
-        </span>
-      </header>
+    <SkipLink />
+    <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-3 px-4 pt-6">
+      <Link className="inline-flex" href="/">
+        <BrandLockup />
+      </Link>
+      <span className="ml-auto flex items-center gap-2">
+        <ThemeToggle />
+      </span>
+    </header>
+    <main className="mx-auto w-full max-w-5xl px-4 pb-6 outline-none" id={CONTENT_ID} tabIndex={-1}>
       <section className="mt-8">
         <Link className={`${ghostButtonClass} -ml-3`} href="/">
           ← all courses

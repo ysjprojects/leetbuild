@@ -1,12 +1,25 @@
 import Link from 'next/link';
 import {useRouter} from 'next/router';
-import {type FC, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {
+  type FC,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {createPortal} from 'react-dom';
 
 import {
   type CourseKind,
   type TrackFilter,
   applyListQuery,
   inTrack,
+  isDefaultQuery,
   KIND,
   kindOf,
   problemStatus,
@@ -15,18 +28,18 @@ import {
   TRACK_TINT,
 } from '@/lib/catalog';
 import {type NextPick, type Streak, activityByDay, badgeProgress, BADGES, nextPick} from '@/lib/gamify';
+import {type LandingStart, LandingFrame} from '@/lib/landing';
 import {useListQuery} from '@/lib/listQuery';
 import {LIST_ROOT_ID, rememberListView, restoreListView} from '@/lib/listReturn';
 import {rememberReturning} from '@/lib/returning';
 import {type Profile, type StepAttempt, OPEN_ATTEMPT, problemScore, rankProgress} from '@/lib/scoring';
 import {type TimedSession, bestSession, formatClock} from '@/lib/timer';
-import {type Difficulty, type ProblemSummary, ALL_LANGUAGES, stepKey, stepPath} from '@/lib/types';
+import {type Difficulty, type ProblemSummary, stepKey, stepPath} from '@/lib/types';
 
 import {BadgeCatalog, BadgeGlyph} from './Badges';
 import {useDialog} from './Dialog';
 import {ActivityHeatmap} from './Heatmap';
 import {ListControls} from './ListControls';
-import {LandingIntro} from './LoadingScreen';
 import {CompanyChip, ConceptChip, DifficultyChip, TagChip} from './paneShared';
 import {Clock, SessionList} from './Timer';
 
@@ -528,8 +541,9 @@ const ProblemRow: FC<{
   best: TimedSession | null;
 }> = memo(({problem, index, attempts, best}) => {
   const score = problemScore(problem, attempts);
-  const solved = score.done === score.total;
-  const started = score.done > 0;
+  const status = problemStatus(problem, attempts);
+  const solved = status === 'solved';
+  const started = status === 'started';
   /** Where a started problem picks up: its first step not yet done. */
   const resume =
     started && !solved
@@ -626,12 +640,14 @@ const ProblemList: FC<{
       window.removeEventListener('pagehide', rememberListView);
     };
   }, [router.events]);
+  // The list renders under the page's hero, into `list` (src/lib/landing.ts); off the landing route there is none.
+  const {list, setStart} = useContext(LandingFrame);
   const restored = useRef(false);
   useLayoutEffect(() => {
-    if (!router.isReady || restored.current) return;
+    if (!router.isReady || list === null || restored.current) return;
     restored.current = true;
     restoreListView();
-  }, [router.isReady]);
+  }, [router.isReady, list]);
   // The next visit opens on the compact hero once there is progress (src/lib/returning.ts).
   useEffect(() => rememberReturning({submissions: profile.submissions, attempts}), [profile.submissions, attempts]);
   const numbers = useMemo(() => new Map(problems.map((p, i) => [p.id, i])), [problems]);
@@ -667,29 +683,22 @@ const ProblemList: FC<{
     () => inTab.filter(p => problemStatus(p, attempts) === 'solved').length,
     [inTab, attempts],
   );
-  const stats = useMemo(
-    () => [
-      `${problems.length} courses`,
-      `${problems.reduce((n, p) => n + p.steps.length, 0)} steps`,
-      `${ALL_LANGUAGES.length} languages`,
-      `${profile.max} points`,
-    ],
-    [problems, profile.max],
+  const start = useMemo<LandingStart | undefined>(
+    () =>
+      next === null
+        ? undefined
+        : {
+            href: stepPath(next.problem, next.step),
+            label: next.reason === 'continue' ? 'Continue practising' : 'Start practising',
+            title: `${next.problem.title}, step ${next.index + 1}: ${next.step.title}`,
+          },
+    [next],
   );
-  return (
+  // The hero's button follows progress before the frame is painted.
+  useLayoutEffect(() => setStart(start), [setStart, start]);
+  if (list === null) return null;
+  return createPortal(
     <div className="w-full" id={LIST_ROOT_ID}>
-      <LandingIntro
-        start={
-          next === null
-            ? undefined
-            : {
-                href: stepPath(next.problem, next.step),
-                label: next.reason === 'continue' ? 'Continue practising' : 'Start practising',
-                title: `${next.problem.title}, step ${next.index + 1}: ${next.step.title}`,
-              }
-        }
-        stats={stats}
-      />
       <div className="mx-auto w-full max-w-5xl space-y-6 px-5 py-6">
         <ProfileStrip
           activeDays={activeDays}
@@ -714,14 +723,20 @@ const ProblemList: FC<{
             />
           </div>
           <TrackBrief track={query.track} />
-          {shown.length === 0 ? (
-            <p className="border-ink-700 text-ink-300 rounded-xl border border-dashed px-4 py-6 text-center text-[12px]">
-              No course matches{query.q.trim() !== '' ? ` “${query.q.trim()}”` : ''} with these filters.{' '}
-              <button className="text-iris-300 hover:text-iris-200 transition" onClick={reset} type="button">
-                Clear them ›
-              </button>
-            </p>
-          ) : sections === null ? (
+          {/* The list's one status line: how many rows the query keeps, or (visibly) that none does. */}
+          <div role="status">
+            {shown.length === 0 ? (
+              <p className="border-ink-700 text-ink-300 rounded-xl border border-dashed px-4 py-6 text-center text-[12px]">
+                No course matches{query.q.trim() !== '' ? ` “${query.q.trim()}”` : ''} with these filters.{' '}
+                <button className="text-iris-300 hover:text-iris-200 transition" onClick={reset} type="button">
+                  Clear them ›
+                </button>
+              </p>
+            ) : isDefaultQuery(query) ? null : (
+              <p className="sr-only">{`${shown.length} of ${inTab.length} courses`}</p>
+            )}
+          </div>
+          {shown.length === 0 ? null : sections === null ? (
             <ul className="space-y-2.5">{shown.map(row)}</ul>
           ) : (
             <div className="space-y-4">
@@ -735,7 +750,8 @@ const ProblemList: FC<{
           )}
         </section>
       </div>
-    </div>
+    </div>,
+    list,
   );
 });
 ProblemList.displayName = 'ProblemList';

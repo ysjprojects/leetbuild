@@ -5,7 +5,8 @@
  */
 import {debuggingCourses} from '@/data/problems/summaries';
 
-import {type StepAttempt, problemScore, STEP_POINTS} from './scoring';
+import {worked} from './gamify';
+import {type StepAttempt, OPEN_ATTEMPT, problemScore, STEP_POINTS} from './scoring';
 import {
   type Difficulty,
   type ProblemSummary,
@@ -13,6 +14,7 @@ import {
   type Track,
   CONCEPT_LABEL,
   DIFFICULTIES,
+  stepKey,
   TAG_LABEL,
 } from './types';
 
@@ -123,12 +125,15 @@ export const SORTS: readonly {key: SortKey; label: string; blurb: string}[] = [
   {key: 'title', label: 'Title', blurb: 'A → Z'},
 ];
 
+/** Solved: every step done; started: any step worked on (`worked`), as the landing page's "continue" counts it. */
 export function problemStatus(
   problem: ProblemSummary,
   attempts: Record<string, StepAttempt>,
 ): Exclude<StatusFilter, 'all'> {
   const score = problemScore(problem, attempts);
-  return score.done === score.total ? 'solved' : score.done > 0 ? 'started' : 'open';
+  if (score.done === score.total) return 'solved';
+  const started = problem.steps.some(s => worked(attempts[stepKey(problem.id, s.id)] ?? OPEN_ATTEMPT));
+  return started ? 'started' : 'open';
 }
 
 /** Words of the query, lower-cased; an empty query has none and matches everything. */

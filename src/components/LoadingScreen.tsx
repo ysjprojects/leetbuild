@@ -1,13 +1,16 @@
 import Link from 'next/link';
 import {type CSSProperties, type FC, createContext, memo, useContext} from 'react';
 
+import type {LandingStart} from '@/lib/landing';
+
 /**
  * The screen a visitor sees before the app is interactive, in phases: while the playground chunk
  * downloads (`app`, rendered into the static HTML, so it is there before any script runs), while
  * the progress store reads IndexedDB (`progress`) and, on a course, while the course's own chunk
  * downloads (`course`; it starts with the app's, so it is usually there by then). It is a
- * shape-true skeleton of what is about to appear — the landing page on `/`, the three-pane
- * playground on a course — so nothing jumps when the real thing takes over. Bones shimmer
+ * shape-true skeleton of what is about to appear — the header, and the three-pane playground on a
+ * course; on `/` the page itself draws the real hero and the list's skeleton under it (`ListSkeleton`)
+ * — so nothing jumps when the real thing takes over. Bones shimmer
  * (`.lb-bone`, globals.scss) unless motion is reduced; the status line is a live region.
  */
 
@@ -45,12 +48,21 @@ export const BrandLockup: FC<{className?: string; size?: 'md' | 'lg'}> = memo(({
 ));
 BrandLockup.displayName = 'BrandLockup';
 
-/** Where the hero's primary button goes once progress is known: a first course, or the course in progress. */
-export interface LandingStart {
-  href: string;
-  label: string;
-  title: string;
-}
+/** The `id` of every page's main content: the skip link's target. */
+export const CONTENT_ID = 'content';
+
+/**
+ * The first stop of the Tab order on every page with the site header: straight past the header to the
+ * page's own content (its `<main id={CONTENT_ID} tabIndex={-1}>`). Out of sight until focused.
+ */
+export const SkipLink: FC = memo(() => (
+  <a
+    className="bg-iris-400 text-ink-950 sr-only rounded-lg text-[13px] font-bold shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:px-3 focus:py-2"
+    href={`#${CONTENT_ID}`}>
+    Skip to content
+  </a>
+));
+SkipLink.displayName = 'SkipLink';
 
 const primaryButton =
   'bg-iris-400 text-ink-950 hover:bg-iris-300 rounded-lg px-4 py-2 text-[13px] font-bold shadow-[0_8px_24px_rgba(108,76,241,0.18)] transition';
@@ -59,74 +71,73 @@ const primaryButton =
  * Copy the landing page opens with — real text, so it is already in place while the rest loads.
  * Practice comes first: until progress is known (`start` absent), its button goes to the list.
  * A returning learner (`data-returning` on <html>, set before paint by src/lib/returning.ts) gets
- * one line, the headline and the actions, so the list starts near the top; the skeleton renders
- * this same component, so the compact form is there from the first frame.
+ * one line, the headline and the actions, so the list starts near the top. The page renders it once,
+ * outside the playground's dynamic import (src/lib/landing.ts), so the compact form, like the
+ * pre-rendered `stats`, is there from the first frame and stays.
  */
-export const LandingIntro: FC<{stats?: readonly string[]; start?: LandingStart}> = memo(
-  ({stats = ['real systems', '5 languages', 'AI systems', '1337 points'], start}) => (
-    <section className="border-ink-700 relative overflow-hidden border-b">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_0%_0%,rgba(108,76,241,0.18),transparent_60%),radial-gradient(60%_90%_at_100%_0%,rgba(45,212,160,0.10),transparent_55%)]"
-      />
-      <div className="relative mx-auto w-full max-w-5xl px-5 pb-8 pt-8 [[data-returning]_&]:py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 [[data-returning]_&]:hidden">
-          <BrandLockup size="lg" />
-          <span className="border-iris-400/40 bg-iris-400/10 text-iris-200 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider">
-            Practice
-          </span>
+export const LandingIntro: FC<{stats: readonly string[]; start?: LandingStart}> = memo(({stats, start}) => (
+  <section className="border-ink-700 relative overflow-hidden border-b">
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_0%_0%,rgba(108,76,241,0.18),transparent_60%),radial-gradient(60%_90%_at_100%_0%,rgba(45,212,160,0.10),transparent_55%)]"
+    />
+    <div className="relative mx-auto w-full max-w-5xl px-5 pb-8 pt-8 [[data-returning]_&]:py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 [[data-returning]_&]:hidden">
+        <BrandLockup size="lg" />
+        <span className="border-iris-400/40 bg-iris-400/10 text-iris-200 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider">
+          Practice
+        </span>
+      </div>
+      <div className="[[data-returning]_&]:flex [[data-returning]_&]:flex-wrap [[data-returning]_&]:items-center [[data-returning]_&]:justify-between [[data-returning]_&]:gap-x-6 [[data-returning]_&]:gap-y-3">
+        <h1 className="text-ink-50 mt-7 max-w-3xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-4xl [[data-returning]_&]:mt-0 [[data-returning]_&]:text-xl">
+          Practice system design <span className="text-iris-300">by building it.</span>
+        </h1>
+        <p className="text-ink-200 mt-4 max-w-2xl text-[14px] leading-7 [[data-returning]_&]:hidden">
+          Real services, from a URL shortener to a payment ledger, built one file at a time in the language you
+          interview in, with checks at every step.
+        </p>
+        <div className="mt-5 flex flex-wrap gap-2 [[data-returning]_&]:hidden">
+          {stats.map(stat => (
+            <span
+              className="border-ink-600 bg-ink-850/80 text-ink-200 rounded-full border px-3 py-1 text-[11px] font-semibold"
+              key={stat}>
+              {stat}
+            </span>
+          ))}
         </div>
-        <div className="[[data-returning]_&]:flex [[data-returning]_&]:flex-wrap [[data-returning]_&]:items-center [[data-returning]_&]:justify-between [[data-returning]_&]:gap-x-6 [[data-returning]_&]:gap-y-3">
-          <h1 className="text-ink-50 mt-7 max-w-3xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-4xl [[data-returning]_&]:mt-0 [[data-returning]_&]:text-xl">
-            Practice system design <span className="text-iris-300">by building it.</span>
-          </h1>
-          <p className="text-ink-200 mt-4 max-w-2xl text-[14px] leading-7 [[data-returning]_&]:hidden">
-            Real services, from a URL shortener to a payment ledger, built one file at a time in the language you
-            interview in, with checks at every step.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-2 [[data-returning]_&]:hidden">
-            {stats.map(stat => (
-              <span
-                className="border-ink-600 bg-ink-850/80 text-ink-200 rounded-full border px-3 py-1 text-[11px] font-semibold"
-                key={stat}>
-                {stat}
-              </span>
-            ))}
-          </div>
-          <div className="mt-5 flex flex-wrap items-center gap-3 [[data-returning]_&]:mt-0">
-            {start === undefined ? (
-              <a className={primaryButton} href="#problems">
-                {/* What the real button most likely says, so it keeps its width when progress arrives. */}
-                <span className="[[data-returning]_&]:hidden">Start</span>
-                <span className="hidden [[data-returning]_&]:inline">Continue</span> practising →
-              </a>
-            ) : (
-              <Link className={primaryButton} href={start.href} title={start.title}>
-                {start.label} →
-              </Link>
-            )}
-            {/* On a phone a returning learner has the header's switch for this; the line stays short. */}
-            <Link
-              className="border-iris-400/40 text-iris-300 hover:bg-iris-400/10 rounded-lg border px-4 py-2 text-[13px] font-bold transition [[data-returning]_&]:hidden sm:[[data-returning]_&]:block"
-              href="/mock-interview">
-              AI mock interview →
-            </Link>
-            <a
-              className="text-iris-300 hover:text-iris-200 decoration-iris-400/40 text-[12px] font-semibold underline [[data-returning]_&]:hidden"
-              href="#problems">
-              Browse courses ↓
+        <div className="mt-5 flex flex-wrap items-center gap-3 [[data-returning]_&]:mt-0">
+          {start === undefined ? (
+            <a className={primaryButton} href="#problems">
+              {/* What the real button most likely says, so it keeps its width when progress arrives. */}
+              <span className="[[data-returning]_&]:hidden">Start</span>
+              <span className="hidden [[data-returning]_&]:inline">Continue</span> practising →
             </a>
-            <Link
-              className="text-iris-300 hover:text-iris-200 decoration-iris-400/40 text-[12px] font-semibold underline"
-              href="/guides">
-              Failure-mode guides
+          ) : (
+            <Link className={primaryButton} href={start.href} title={start.title}>
+              {start.label} →
             </Link>
-          </div>
+          )}
+          {/* On a phone a returning learner has the header's switch for this; the line stays short. */}
+          <Link
+            className="border-iris-400/40 text-iris-300 hover:bg-iris-400/10 rounded-lg border px-4 py-2 text-[13px] font-bold transition [[data-returning]_&]:hidden sm:[[data-returning]_&]:block"
+            href="/mock-interview">
+            AI mock interview →
+          </Link>
+          <a
+            className="text-iris-300 hover:text-iris-200 decoration-iris-400/40 text-[12px] font-semibold underline [[data-returning]_&]:hidden"
+            href="#problems">
+            Browse courses ↓
+          </a>
+          <Link
+            className="text-iris-300 hover:text-iris-200 decoration-iris-400/40 text-[12px] font-semibold underline"
+            href="/guides">
+            Failure-mode guides
+          </Link>
         </div>
       </div>
-    </section>
-  ),
-);
+    </div>
+  </section>
+));
 LandingIntro.displayName = 'LandingIntro';
 
 const PHASES: Record<LoadingPhase, {index: number; label: string}> = {
@@ -147,10 +158,13 @@ const ROW_TAGLINES = ['w-3/4', 'w-2/3', 'w-4/5', 'w-1/2', 'w-3/4', 'w-2/3', 'w-3
 
 const TRACK_TABS = ['w-[118px]', 'w-28', 'w-24'] as const;
 
-/** The landing page's shape, box for box (hero, profile strip, toolbar, section header, rows), so the first row lands where it will be. */
-const ProblemListSkeleton: FC = memo(() => (
-  <main className="min-h-0 flex-1 overflow-y-auto">
-    <LandingIntro />
+/**
+ * The landing page's shape under the hero, box for box (profile strip, toolbar, section header,
+ * rows), so the first row lands where it will be. The page renders it where the list portals in;
+ * the list arriving beside it hides it, in the same frame (`:only-child`).
+ */
+export const ListSkeleton: FC = memo(() => (
+  <div className="[&:not(:only-child)]:hidden">
     <div className="mx-auto w-full max-w-5xl space-y-6 px-5 py-6">
       <section className="border-ink-700 bg-ink-850 rounded-2xl border px-5 py-4">
         <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
@@ -245,9 +259,9 @@ const ProblemListSkeleton: FC = memo(() => (
         </ul>
       </section>
     </div>
-  </main>
+  </div>
 ));
-ProblemListSkeleton.displayName = 'ProblemListSkeleton';
+ListSkeleton.displayName = 'ListSkeleton';
 
 // ---- the playground ------------------------------------------------------------------------------
 
@@ -288,8 +302,10 @@ const EXPLORER_FILES = ['w-24', 'w-28', 'w-20', 'w-32', 'w-24'] as const;
 
 const PlaygroundSkeleton: FC = memo(() => (
   <main
-    className="min-h-0 min-w-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[var(--lb-cols)] lg:overflow-hidden"
-    style={MAIN_STYLE}>
+    className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none lg:grid lg:grid-cols-[var(--lb-cols)] lg:overflow-hidden"
+    id={CONTENT_ID}
+    style={MAIN_STYLE}
+    tabIndex={-1}>
     <section className="border-ink-700 min-h-0 min-w-0 border-b lg:h-full lg:border-b-0">
       <div className="flex items-center justify-between px-4 py-2 lg:hidden">
         <Bone className="h-4 w-48 rounded" />
@@ -404,10 +420,9 @@ export const LoadingScreen: FC<{phase: LoadingPhase; problemId: string | null; o
     const {index, label} = PHASES[phase];
     // The list waits for the app and the store; a course for its own chunk too.
     const total = problemId === null ? 2 : 3;
+    // The page draws the frame around this (and, on the landing page, the hero and the list's skeleton under it).
     return (
-      <div
-        aria-busy={onRetry === undefined}
-        className="leetbuild-playground bg-ink-900 text-ink-100 flex h-dvh flex-col overflow-hidden">
+      <div aria-busy={onRetry === undefined} className="contents">
         <header className="border-ink-700 bg-ink-950/60 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
           <div className="flex items-center gap-2">
             <BrandLockup />
@@ -431,7 +446,7 @@ export const LoadingScreen: FC<{phase: LoadingPhase; problemId: string | null; o
           />
         </div>
 
-        {problemId === null ? <ProblemListSkeleton /> : <PlaygroundSkeleton />}
+        {problemId === null ? null : <PlaygroundSkeleton />}
 
         <div className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center px-4">
           <p

@@ -1,4 +1,4 @@
-import {type FC, memo, useCallback, useEffect, useRef, useState} from 'react';
+import {type FC, type KeyboardEvent, memo, useCallback, useEffect, useRef, useState} from 'react';
 
 import {
   type ActiveTimer,
@@ -74,16 +74,29 @@ export const TimerPill: FC<{
       ? ` · ${formatClock(-remaining)} over the ${formatClock(timer.budget)} budget (not counted)`
       : ` · ${formatClock(timer.budget)} budget`
   } · click to end it`;
+  // Colour and pulse are silent; the warnings are also said, once each, as the thresholds pass.
+  const warning = over
+    ? 'time is up'
+    : remaining <= URGENT_AT
+    ? '1 minute left'
+    : remaining <= WARN_AT
+    ? '5 minutes left'
+    : '';
   return (
-    <button
-      className={`font-code flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition hover:brightness-110 ${tone}`}
-      onClick={onClick}
-      title={title}
-      type="button">
-      <Clock />
-      <span aria-live="off">{over ? `+${formatClock(-remaining)}` : formatClock(remaining)}</span>
-      {over ? <span className="hidden text-[10px] opacity-80 sm:inline">over</span> : null}
-    </button>
+    <>
+      <button
+        className={`font-code flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition hover:brightness-110 ${tone}`}
+        onClick={onClick}
+        title={title}
+        type="button">
+        <Clock />
+        <span aria-live="off">{over ? `+${formatClock(-remaining)}` : formatClock(remaining)}</span>
+        {over ? <span className="hidden text-[10px] opacity-80 sm:inline">over</span> : null}
+      </button>
+      <span className="sr-only" role="status">
+        {warning}
+      </span>
+    </>
   );
 });
 TimerPill.displayName = 'TimerPill';
@@ -135,8 +148,10 @@ const BudgetOption: FC<{
   label: string;
   blurb: string;
   checked: boolean;
+  /** The one radio in the Tab order: the checked one. */
+  tabbable: boolean;
   onPick: (factor: number) => void;
-}> = memo(({problem, factor, label, blurb, checked, onPick}) => {
+}> = memo(({problem, factor, label, blurb, checked, tabbable, onPick}) => {
   const onClick = useCallback(() => onPick(factor), [onPick, factor]);
   return (
     <button
@@ -146,6 +161,7 @@ const BudgetOption: FC<{
       }`}
       onClick={onClick}
       role="radio"
+      tabIndex={tabbable ? 0 : -1}
       type="button">
       <span className="text-ink-50 block text-[12px] font-semibold">{label}</span>
       <span className="font-code text-iris-200 block text-[15px] font-semibold">
@@ -156,6 +172,9 @@ const BudgetOption: FC<{
   );
 });
 BudgetOption.displayName = 'BudgetOption';
+
+/** Arrow keys and the radio each moves to: back for ← and ↑, forward for → and ↓, wrapping. */
+const ARROW_STEP: Record<string, number> = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};
 
 /** The start dialog's body: pick a budget; `onChange` receives the factor. */
 export const BudgetPicker: FC<{problem: ProblemSummary; initial: number; onChange: (factor: number) => void}> = memo(
@@ -168,6 +187,19 @@ export const BudgetPicker: FC<{problem: ProblemSummary; initial: number; onChang
       },
       [onChange],
     );
+    const checked = BUDGETS.findIndex(b => b.factor === factor);
+    // A radio group is one Tab stop; the arrows move through it, selecting as they go.
+    const onKeyDown = useCallback(
+      (e: KeyboardEvent<HTMLDivElement>) => {
+        const step = ARROW_STEP[e.key];
+        if (step === undefined) return;
+        e.preventDefault();
+        const next = (Math.max(checked, 0) + step + BUDGETS.length) % BUDGETS.length;
+        pick(BUDGETS[next].factor);
+        e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+      },
+      [checked, pick],
+    );
     return (
       <div className="space-y-3">
         <p>
@@ -176,16 +208,17 @@ export const BudgetPicker: FC<{problem: ProblemSummary; initial: number; onChang
           clock runs out and the time goes on your board; revealing a solution or running over means the run is recorded
           but not counted.
         </p>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup">
-          {BUDGETS.map(b => (
+        <div aria-label="time budget" className="grid grid-cols-3 gap-2" onKeyDown={onKeyDown} role="radiogroup">
+          {BUDGETS.map((b, i) => (
             <BudgetOption
               blurb={b.blurb}
-              checked={factor === b.factor}
+              checked={i === checked}
               factor={b.factor}
               key={b.factor}
               label={b.label}
               onPick={pick}
               problem={problem}
+              tabbable={i === Math.max(checked, 0)}
             />
           ))}
         </div>

@@ -69,7 +69,7 @@ import Confetti from './Confetti';
 import {useDialog} from './Dialog';
 import {EditorSettingsForm, GearIcon} from './EditorSettings';
 import {type CoursePanes, loadCoursePanes, loadedCoursePanes} from './loadCoursePanes';
-import {BrandLockup, LoadingScreen} from './LoadingScreen';
+import {BrandLockup, CONTENT_ID, LoadingScreen} from './LoadingScreen';
 import ModeSwitch from './ModeSwitch';
 import {type PaneTab, ghostButtonClass, LANGUAGE_OPTIONS, unlocked} from './paneShared';
 import ProblemList from './ProblemList';
@@ -1834,7 +1834,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
   }
 
   return (
-    <div className="leetbuild-playground bg-ink-900 text-ink-100 flex h-dvh flex-col overflow-hidden">
+    <>
       <header className="border-ink-700 bg-ink-950/60 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
         <div className="flex items-center gap-2">
           <button onClick={onBack} title="all problems" type="button">
@@ -1910,23 +1910,23 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       </header>
 
       {problem === null || step === null || panes === null ? (
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <ProblemList
-            activeDays={progress.activeDays}
-            attempts={progress.attempts}
-            badges={progress.badges}
-            problems={problemSummaries}
-            profile={profile}
-            sessions={progress.sessions}
-            streak={streak}
-            today={today}
-          />
-        </main>
+        <ProblemList
+          activeDays={progress.activeDays}
+          attempts={progress.attempts}
+          badges={progress.badges}
+          problems={problemSummaries}
+          profile={profile}
+          sessions={progress.sessions}
+          streak={streak}
+          today={today}
+        />
       ) : (
         <main
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[var(--lb-cols)] lg:overflow-hidden"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none lg:grid lg:grid-cols-[var(--lb-cols)] lg:overflow-hidden"
+          id={CONTENT_ID}
           ref={mainRef}
-          style={mainStyle}>
+          style={mainStyle}
+          tabIndex={-1}>
           <section className="border-ink-700 min-h-0 min-w-0 border-b lg:h-full lg:border-b-0">
             <button
               className="text-iris-300 flex w-full items-center justify-between px-4 py-2 text-left text-[12px] font-semibold lg:hidden"
@@ -2214,7 +2214,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
           shapes={scratchpads[scratchKey]?.shapes ?? EMPTY_SHAPES}
         />
       ) : null}
-    </div>
+    </>
   );
 });
 LeetBuildPlayground.displayName = 'LeetBuildPlayground';

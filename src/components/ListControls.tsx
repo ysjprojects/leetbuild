@@ -1,10 +1,12 @@
 import {
   type ChangeEvent,
   type FC,
+  type FocusEvent,
   type ReactNode,
   memo,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -153,22 +155,33 @@ const Dot: FC = memo(() => (
 Dot.displayName = 'ActiveDot';
 
 /**
- * A round button and the panel it opens under itself. Closes on a click outside or Escape;
- * `closeOn` increments to close it from inside (a single-choice menu after a pick).
+ * A round button and the panel it opens under itself. Closes on a click outside, Escape, or focus
+ * leaving it; `closeOn` increments to close it from inside (a single-choice menu after a pick).
  */
 const Menu: FC<{label: string; icon: 'sort' | 'filter'; active: boolean; closeOn: number; children: ReactNode}> = memo(
   ({label, icon, active, closeOn, children}) => {
     const [open, setOpen] = useState(false);
     const root = useRef<HTMLDivElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
     const toggle = useCallback(() => setOpen(o => !o), []);
-    useEffect(() => setOpen(false), [closeOn]);
+    // Focus inside the panel would fall to <body> with it: it goes back to the button instead.
+    const close = useCallback(() => {
+      if (root.current?.contains(document.activeElement) === true) trigger.current?.focus();
+      setOpen(false);
+    }, []);
+    useEffect(() => close(), [closeOn, close]);
+    // Tabbing out of the panel closes it, rather than leaving it open over the rows; a click elsewhere
+    // (no element gaining focus) is the mousedown handler's.
+    const onBlur = useCallback((e: FocusEvent<HTMLDivElement>) => {
+      if (e.relatedTarget !== null && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+    }, []);
     useEffect(() => {
       if (!open) return undefined;
       const onDown = (e: MouseEvent): void => {
         if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
       };
       const onKey = (e: KeyboardEvent): void => {
-        if (e.key === 'Escape') setOpen(false);
+        if (e.key === 'Escape') close();
       };
       document.addEventListener('mousedown', onDown);
       document.addEventListener('keydown', onKey);
@@ -176,15 +189,16 @@ const Menu: FC<{label: string; icon: 'sort' | 'filter'; active: boolean; closeOn
         document.removeEventListener('mousedown', onDown);
         document.removeEventListener('keydown', onKey);
       };
-    }, [open]);
+    }, [open, close]);
     return (
-      <div className="relative" ref={root}>
+      <div className="relative" onBlur={onBlur} ref={root}>
         <button
           aria-expanded={open}
           aria-haspopup="true"
           aria-label={label}
           className={iconButton(open)}
           onClick={toggle}
+          ref={trigger}
           title={label}
           type="button">
           {icon === 'sort' ? <SortIcon /> : <FilterIcon />}
@@ -265,12 +279,18 @@ const KindChipButton: FC<{value: KindFilter; current: KindFilter; update: (p: Pa
 );
 KindChipButton.displayName = 'KindChipButton';
 
-const FilterRow: FC<{label: string; children: ReactNode}> = memo(({label, children}) => (
-  <div className="px-1 py-1.5">
-    <p className="text-ink-400 mb-1.5 text-[11px] font-bold uppercase tracking-wider">{label}</p>
-    <div className="flex flex-wrap gap-1">{children}</div>
-  </div>
-));
+/** A labelled row of chips: the label names the group, so each "All" is announced with what it is all of. */
+const FilterRow: FC<{label: string; children: ReactNode}> = memo(({label, children}) => {
+  const id = useId();
+  return (
+    <div aria-labelledby={id} className="px-1 py-1.5" role="group">
+      <p className="text-ink-400 mb-1.5 text-[11px] font-bold uppercase tracking-wider" id={id}>
+        {label}
+      </p>
+      <div className="flex flex-wrap gap-1">{children}</div>
+    </div>
+  );
+});
 FilterRow.displayName = 'FilterRow';
 
 const RING = {size: 18, stroke: 2.5};
@@ -354,7 +374,7 @@ export const ListControls: FC<{
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="bg-ink-800 text-ink-400 focus-within:bg-ink-700 flex h-10 w-full items-center gap-2 rounded-full px-4 transition sm:w-80">
+        <label className="bg-ink-800 text-ink-400 focus-within:bg-ink-700 focus-within:ring-iris-400 flex h-10 w-full items-center gap-2 rounded-full px-4 transition focus-within:ring-2 sm:w-80">
           <SearchIcon />
           <input
             aria-label="search courses"
@@ -427,7 +447,8 @@ export const ListControls: FC<{
         <span className="ml-auto flex items-center gap-2 text-[13px]">
           {filtering ? (
             <>
-              <span className="text-ink-300">
+              {/* Announced by the list's status line (ProblemList), with the empty state, so not twice. */}
+              <span aria-hidden className="text-ink-300">
                 <span className="font-code text-ink-100">{shown}</span> of {total}
               </span>
               <button
