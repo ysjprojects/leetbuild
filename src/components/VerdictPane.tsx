@@ -1286,7 +1286,7 @@ const VerdictPane: FC<{
                       : 'border-danger-400/50 bg-danger-400/5';
                   return (
                     <li className={`rounded-lg border px-3 py-2 ${tone}`} key={check.id}>
-                      <p className="text-ink-100 flex items-center gap-2 text-[13px]">
+                      <p className="text-ink-100 relative flex items-center gap-2 text-[13px]">
                         <span
                           aria-hidden
                           className={`font-code flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${

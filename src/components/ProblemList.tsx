@@ -725,8 +725,9 @@ const ProblemList: FC<{
             />
           </div>
           <TrackBrief track={query.track} />
-          {/* The list's one status line: how many rows the query keeps, or (visibly) that none does. */}
-          <div role="status">
+          {/* The list's one status line: how many rows the query keeps, or (visibly) that none does. Positioned, so
+              the hidden count stays inside the scrolling list instead of stretching the page below it. */}
+          <div className="relative" role="status">
             {shown.length === 0 ? (
               <p className="border-ink-700 text-ink-300 rounded-xl border border-dashed px-4 py-6 text-center text-[12px]">
                 No course matches{query.q.trim() !== '' ? ` “${query.q.trim()}”` : ''} with these filters.{' '}

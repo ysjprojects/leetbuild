@@ -285,7 +285,7 @@ const CheckResults: FC<{
         {verdict.results.map(result => {
           const hide = concealed(result);
           return (
-            <li className="flex gap-2.5 text-[12px] leading-6" key={result.id}>
+            <li className="relative flex gap-2.5 text-[12px] leading-6" key={result.id}>
               <span aria-hidden className={result.passed ? 'text-success-300' : 'text-danger-300'}>
                 {result.passed ? '✓' : '✗'}
               </span>
@@ -721,7 +721,7 @@ const ScenarioPicker: FC<{
         </label>
         <span className="text-ink-300 ml-auto flex items-center gap-2 text-[13px]">
           {/* One polite region for the count, so a search or a filter says what it left (none, too). */}
-          <span role="status">
+          <span className="relative" role="status">
             {filtering ? (
               <>
                 <span className="font-code text-ink-100">{visible.length}</span> of {scenarios.length}
