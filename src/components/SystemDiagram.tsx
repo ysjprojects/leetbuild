@@ -24,6 +24,14 @@ const NODE_FILL = ink[800];
 const LIT_NODE_FILL = ink[700];
 const LABEL_BACKDROP = ink[850];
 
+/**
+ * How far the parts outside the step fade: their strokes, glyphs and arrows only. Their text changes
+ * tone instead (ink-300 labels, ink-400 sub-lines and edge labels on the panel colour), so it stays
+ * readable in both themes: dimming it with opacity took node labels under 3:1.
+ */
+const DIM_OPACITY = 0.35;
+const DIM_EDGE_OPACITY = 0.22;
+
 const KIND_LABEL: Record<NodeKind, string> = {
   client: 'client',
   service: 'service',
@@ -123,7 +131,6 @@ const Node: FC<{
       aria-label={clickable ? `${node.label}, built in step ${steps.join(', ')}: open it` : undefined}
       className={clickable ? 'cursor-pointer' : undefined}
       data-node={clickable ? node.id : undefined}
-      opacity={lit ? 1 : 0.35}
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}>
       <title>
@@ -132,24 +139,31 @@ const Node: FC<{
           : `${node.label}: built in step ${steps.join(', ')}${clickable ? ' (click to open)' : ''}`}
       </title>
       <rect
-        fill={lit && dimming ? LIT_NODE_FILL : NODE_FILL}
+        fill={!lit ? LABEL_BACKDROP : dimming ? LIT_NODE_FILL : NODE_FILL}
         filter={lit && dimming ? 'url(#lb-glow)' : undefined}
         height={node.h}
         rx={9}
         stroke={color}
+        strokeOpacity={lit ? 1 : DIM_OPACITY}
         strokeWidth={lit && dimming ? 2 : 1.2}
         width={node.w}
         x={x}
         y={y}
       />
-      <g transform={`translate(${x + 10}, ${node.cy - 10})`}>
+      <g opacity={lit ? 1 : DIM_OPACITY} transform={`translate(${x + 10}, ${node.cy - 10})`}>
         <Glyph color={color} kind={node.kind} />
       </g>
-      <text fill={ink[50]} fontSize={LABEL_FONT} fontWeight={700} x={x + 36} y={labelY}>
+      <text fill={lit ? ink[50] : ink[300]} fontSize={LABEL_FONT} fontWeight={700} x={x + 36} y={labelY}>
         {node.label}
       </text>
       {node.subLines.map((line, i) => (
-        <text fill={ink[300]} fontFamily={MONO} fontSize={SUB_FONT} key={i} x={x + 36} y={y + 34 + i * 11}>
+        <text
+          fill={lit ? ink[300] : ink[400]}
+          fontFamily={MONO}
+          fontSize={SUB_FONT}
+          key={i}
+          x={x + 36}
+          y={y + 34 + i * 11}>
           {line}
         </text>
       ))}
@@ -256,16 +270,17 @@ const SystemDiagram: FC<{
           const color = EDGE_COLOR[kind];
           const lit = !dimming || (focused[edge.from] === true && focused[edge.to] === true);
           return (
-            <g key={i} opacity={lit ? 1 : 0.22}>
+            <g key={i}>
               <path
                 d={d}
                 fill="none"
+                opacity={lit ? 1 : DIM_EDGE_OPACITY}
                 stroke={color}
                 strokeDasharray={kind === 'kafka' ? '6 4' : undefined}
                 strokeWidth={lit ? 1.8 : 1.2}
               />
               {/* Drawn, not a marker: oriented along the visible approach rather than the end tangent. */}
-              <path d={arrowHead(routed)} fill={color} />
+              <path d={arrowHead(routed)} fill={color} opacity={lit ? 1 : DIM_EDGE_OPACITY} />
               {label !== null && edge.label !== undefined ? (
                 <g>
                   <rect
@@ -277,7 +292,7 @@ const SystemDiagram: FC<{
                     y={label.y - 7}
                   />
                   <text
-                    fill={color}
+                    fill={lit ? color : ink[400]}
                     fontFamily={MONO}
                     fontSize={EDGE_FONT}
                     textAnchor="middle"

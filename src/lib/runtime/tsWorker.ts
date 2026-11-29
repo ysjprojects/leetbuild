@@ -1,8 +1,8 @@
 /**
- * The TypeScript runtime's Web Worker: boots esbuild-wasm (the transpiler, ~14 MB, cached by the
- * browser) and PGlite from the CDN, then runs harness jobs off the main thread. One worker holds
- * one runtime; a hung run is handled by the main thread terminating the worker. The message
- * protocol is the Python worker's.
+ * The TypeScript runtime's Web Worker: boots esbuild-wasm (the transpiler, ~3 MB transferred and
+ * 14 MB unpacked, cached by the browser) and PGlite from the CDN, then runs harness jobs off the
+ * main thread. One worker holds one runtime; a hung run is handled by the main thread terminating
+ * the worker. The message protocol is the Python worker's.
  */
 import type * as esbuild from 'esbuild-wasm';
 

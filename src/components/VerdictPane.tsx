@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {type FC, memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {type FC, memo, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 
 import {checkGuideLinks} from '@/data/guides/checkSections';
 import type {BottomTab, ConsoleRun} from '@/lib/console';
@@ -14,9 +14,10 @@ import {
   compileFailure,
   layoutMessage,
 } from '@/lib/outcome';
-import type {RuntimeStatus} from '@/lib/runtime/client';
+import {type RuntimeStatus, getRunner} from '@/lib/runtime/client';
 import type {Phase} from '@/lib/runtime/types';
 import type {StepAttempt, Submission} from '@/lib/scoring';
+import {tabId, tabPanelId, useTabKeys} from '@/lib/tabs';
 import {type Language, type Step, type StepCheck, fileName, LANGUAGE_LABEL} from '@/lib/types';
 
 import {InlineMarkdown} from './Markdown';
@@ -46,10 +47,10 @@ type Executing = Exclude<Language, 'cuda'>;
 
 const isExecuting = (language: Language): language is Executing => language !== 'cuda';
 
-/** What the first run fetches, per executing language (the idle copy under the checks). */
+/** What the first run fetches, per executing language (the idle copy under the checks): the bytes transferred. */
 const RUNTIME_DOWNLOAD: Record<Executing, string> = {
   python: 'the Python runtime (~10 MB)',
-  typescript: 'the TypeScript compiler (~14 MB)',
+  typescript: 'the TypeScript compiler (~3 MB)',
   go: 'the Go interpreter (~9 MB)',
   cpp: 'the C++ compiler and its libraries (~30 MB)',
 };
@@ -78,7 +79,7 @@ const PHASE: Record<Phase, Stage> = {
   packages: {doing: 'Loading FastAPI, Redis and protobuf', step: 'Load FastAPI, Redis and protobuf', short: 'loading…'},
   esbuild: {
     doing: 'Downloading the TypeScript compiler',
-    step: 'Download the TypeScript compiler (~14 MB)',
+    step: 'Download the TypeScript compiler (~3 MB)',
     short: 'downloading TypeScript…',
   },
   go: {doing: 'Downloading the Go interpreter', step: 'Download the Go interpreter (~9 MB)', short: 'downloading Go…'},
@@ -96,6 +97,9 @@ type Pending = {kind: 'run' | 'submit'; since: number};
 
 /** Whether a C++ run has compiled on this page: the first compile is the slow one. */
 let cppCompiled = false;
+
+/** The languages whose runtime has booted on this page: the browser holds its download from then on. */
+const bootedRuntimes = new Set<Language>();
 
 /** The stage after the boot: the run itself (a C++ run compiles first). */
 const runStage = (
@@ -207,7 +211,7 @@ const WaitPanel: FC<{label: string; since: number | null; wait: Wait; note: stri
           ) : null}
         </p>
         <p className="text-ink-50 mt-0.5 flex items-center gap-2 text-lg font-extrabold">
-          <span className="bg-iris-300 h-2 w-2 shrink-0 animate-pulse rounded-full" />
+          <span className="bg-iris-300 h-2 w-2 shrink-0 animate-pulse rounded-full motion-reduce:animate-none" />
           {wait.now.doing}
         </p>
         {wait.stages.length > 1 ? (
@@ -592,43 +596,59 @@ SubmissionCode.displayName = 'SubmissionCode';
 
 const EMPTY_HISTORY: Submission[] = [];
 
-/** The bottom panel's switch: the step's objectives (its checks) or the console of the last run. */
-const PanelTabs: FC<{tab: BottomTab; onTab: (tab: BottomTab) => void; consoleRun: ConsoleRun | null}> = memo(
-  ({tab, onTab, consoleRun}) => {
-    const showChecks = useCallback(() => onTab('checks'), [onTab]);
-    const showConsole = useCallback(() => onTab('console'), [onTab]);
-    const tabClass = (active: boolean): string =>
-      `rounded-md px-2 py-0.5 font-bold uppercase tracking-wider transition ${
-        active ? 'bg-ink-700 text-iris-200' : 'text-ink-400 hover:text-ink-100'
-      }`;
-    return (
-      <div className="flex items-center gap-1" role="tablist">
-        <button
-          aria-selected={tab === 'checks'}
-          className={tabClass(tab === 'checks')}
-          onClick={showChecks}
-          role="tab"
-          type="button">
-          Checks
-        </button>
-        <button
-          aria-selected={tab === 'console'}
-          className={tabClass(tab === 'console')}
-          onClick={showConsole}
-          role="tab"
-          title="what the last run printed, as it printed it"
-          type="button">
-          Console
-          {consoleRun?.running === true ? (
-            <span className="bg-iris-300 ml-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full align-middle" />
-          ) : consoleRun !== null && tab !== 'console' && consoleRun.lines.length > 0 ? (
-            <span className="font-code text-ink-400 ml-1.5 normal-case tracking-normal">{consoleRun.lines.length}</span>
-          ) : null}
-        </button>
-      </div>
-    );
-  },
-);
+/** The bottom panel's tabs, in their order on screen. */
+const BOTTOM_TABS: readonly BottomTab[] = ['checks', 'console'];
+
+/**
+ * The bottom panel's switch: the step's objectives (its checks) or the console of the last run. `prefix`
+ * names its tabs and the panel they control.
+ */
+const PanelTabs: FC<{
+  prefix: string;
+  tab: BottomTab;
+  onTab: (tab: BottomTab) => void;
+  consoleRun: ConsoleRun | null;
+}> = memo(({prefix, tab, onTab, consoleRun}) => {
+  const showChecks = useCallback(() => onTab('checks'), [onTab]);
+  const showConsole = useCallback(() => onTab('console'), [onTab]);
+  const onKeyDown = useTabKeys(prefix, BOTTOM_TABS, tab, onTab);
+  const tabClass = (active: boolean): string =>
+    `rounded-md px-2 py-0.5 font-bold uppercase tracking-wider transition ${
+      active ? 'bg-ink-700 text-iris-200' : 'text-ink-400 hover:text-ink-100'
+    }`;
+  return (
+    <div aria-label="checks and console" className="flex items-center gap-1" onKeyDown={onKeyDown} role="tablist">
+      <button
+        aria-controls={tabPanelId(prefix)}
+        aria-selected={tab === 'checks'}
+        className={tabClass(tab === 'checks')}
+        id={tabId(prefix, 'checks')}
+        onClick={showChecks}
+        role="tab"
+        tabIndex={tab === 'checks' ? 0 : -1}
+        type="button">
+        Checks
+      </button>
+      <button
+        aria-controls={tabPanelId(prefix)}
+        aria-selected={tab === 'console'}
+        className={tabClass(tab === 'console')}
+        id={tabId(prefix, 'console')}
+        onClick={showConsole}
+        role="tab"
+        tabIndex={tab === 'console' ? 0 : -1}
+        title="what the last run printed, as it printed it"
+        type="button">
+        Console
+        {consoleRun?.running === true ? (
+          <span className="bg-iris-300 ml-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full align-middle motion-reduce:animate-none" />
+        ) : consoleRun !== null && tab !== 'console' && consoleRun.lines.length > 0 ? (
+          <span className="font-code text-ink-400 ml-1.5 normal-case tracking-normal">{consoleRun.lines.length}</span>
+        ) : null}
+      </button>
+    </div>
+  );
+});
 PanelTabs.displayName = 'PanelTabs';
 
 /**
@@ -671,7 +691,7 @@ const ConsoleView: FC<{run: ConsoleRun | null; idle: string}> = memo(({run, idle
         </div>
       ))}
       {running ? (
-        <p className="text-iris-300 animate-pulse">▍</p>
+        <p className="text-iris-300 animate-pulse motion-reduce:animate-none">▍</p>
       ) : run.error !== undefined ? (
         <p className="text-warning-300 mt-1">✗ {run.error}</p>
       ) : run.exit !== undefined ? (
@@ -762,7 +782,7 @@ const Comparison: FC<{
       </p>
       {comparing ? (
         <p className="text-iris-200 mt-1 flex items-center gap-1.5 text-[12px]">
-          <span className="bg-iris-300 h-1.5 w-1.5 animate-pulse rounded-full" />
+          <span className="bg-iris-300 h-1.5 w-1.5 animate-pulse rounded-full motion-reduce:animate-none" />
           running the reference solution through the same checks…
         </p>
       ) : reference === null ? (
@@ -864,6 +884,8 @@ const VerdictPane: FC<{
   problemId?: string;
   /** This step's address, so a guide opened from a check leads back here. */
   stepHref?: string;
+  /** The address names a locked step: this notice stands in for the checks of `step`, which is another one. */
+  locked?: string;
 }> = memo(
   ({
     step,
@@ -893,6 +915,7 @@ const VerdictPane: FC<{
     onRevealLine,
     problemId,
     stepHref,
+    locked,
   }) => {
     const showShape = attempt.wrong >= SHAPE_AFTER_WRONG;
     const runError = verdict?.run?.error;
@@ -944,6 +967,16 @@ const VerdictPane: FC<{
     useEffect(() => {
       if (language === 'cpp' && verdict?.run !== undefined && verdict.run.error === undefined) cppCompiled = true;
     }, [language, verdict]);
+    /** The runtime of `language` booted on this page: its first-run download is behind the learner. */
+    const [downloaded, setDownloaded] = useState(() => bootedRuntimes.has(language));
+    useEffect(() => {
+      // `runtime` catches up with a language switch a render late, so the language's own runner says.
+      const state = getRunner(language)?.status.state;
+      if (state === 'ready' || state === 'running') bootedRuntimes.add(language);
+      setDownloaded(bootedRuntimes.has(language));
+    }, [language, runtime]);
+    const tabbed = executes || program;
+    const tabs = useId();
     const waitNote =
       language === 'cpp' && !cppCompiled ? 'The first C++ compile takes 10 to 15 s; later ones are quicker.' : null;
     const waitLabel =
@@ -984,21 +1017,30 @@ const VerdictPane: FC<{
           <WaitPanel label={waitLabel} note={waitNote} since={pending?.since ?? null} wait={wait} />
         </div>
       ) : null;
+    if (locked !== undefined)
+      return (
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="border-ink-700 flex shrink-0 items-center border-b px-3 py-1.5 text-[11px]">
+            <span className="text-iris-400 font-bold uppercase tracking-wider">Checks</span>
+          </div>
+          <p className="text-ink-300 px-3 py-2 text-[12px]">{locked}</p>
+        </div>
+      );
     return (
       <div className="flex h-full min-h-0 flex-col">
         <p className="sr-only" role="status">
           {said}
         </p>
         <div className="border-ink-700 text-ink-300 flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-[11px]">
-          {executes || program ? (
-            <PanelTabs consoleRun={consoleRun} onTab={onTab} tab={tab} />
+          {tabbed ? (
+            <PanelTabs consoleRun={consoleRun} onTab={onTab} prefix={tabs} tab={tab} />
           ) : (
             <span className="text-iris-400 font-bold uppercase tracking-wider">Checks</span>
           )}
           <span className="font-code">
             {step.checks.length} for this step · {attempt.wrong} wrong submission{attempt.wrong === 1 ? '' : 's'}
           </span>
-          {executes || program ? (
+          {tabbed ? (
             <span
               className="border-iris-400/40 bg-iris-400/10 text-iris-200 rounded-full border px-2 py-0.5 text-[10px]"
               title={
@@ -1011,7 +1053,7 @@ const VerdictPane: FC<{
           ) : null}
           {wait !== null ? (
             <span className="text-iris-200 ml-auto flex items-center gap-1.5">
-              <span className="bg-iris-300 h-1.5 w-1.5 animate-pulse rounded-full" />
+              <span className="bg-iris-300 h-1.5 w-1.5 animate-pulse rounded-full motion-reduce:animate-none" />
               {wait.now.short}
             </span>
           ) : stale && verdict !== null ? (
@@ -1020,7 +1062,12 @@ const VerdictPane: FC<{
             </span>
           ) : null}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2" ref={scroller}>
+        <div
+          aria-labelledby={tabbed ? tabId(tabs, tab) : undefined}
+          className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+          id={tabbed ? tabPanelId(tabs) : undefined}
+          ref={scroller}
+          role={tabbed ? 'tabpanel' : undefined}>
           {tab === 'console' ? (
             <>
               {waitPanel}
@@ -1045,7 +1092,9 @@ const VerdictPane: FC<{
                       ? `Run (${RUN_KEYS}) tries the example check, the first one, without recording anything. Submit (${SUBMIT_KEYS}) runs all ${
                           step.checks.length
                         } checks and counts; each one exercises your implementation and reports what it observed.${
-                          isExecuting(language) ? ` The first run downloads ${RUNTIME_DOWNLOAD[language]}.` : ''
+                          isExecuting(language) && !downloaded
+                            ? ` The first run downloads ${RUNTIME_DOWNLOAD[language]}.`
+                            : ''
                         }`
                       : program
                       ? `Submit (${SUBMIT_KEYS}) checks the shape of your code: each check is a property a correct implementation has. Run (${RUN_KEYS}) runs ${fileName(
@@ -1239,9 +1288,10 @@ const VerdictPane: FC<{
                     <li className={`rounded-lg border px-3 py-2 ${tone}`} key={check.id}>
                       <p className="text-ink-100 flex items-center gap-2 text-[13px]">
                         <span
+                          aria-hidden
                           className={`font-code flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
                             inFlight
-                              ? 'border-iris-300 animate-pulse border text-transparent'
+                              ? 'border-iris-300 animate-pulse border text-transparent motion-reduce:animate-none'
                               : result === null
                               ? 'border-ink-500 border text-transparent'
                               : result.passed
@@ -1249,6 +1299,9 @@ const VerdictPane: FC<{
                               : 'bg-danger-400 text-ink-950'
                           }`}>
                           {result === null ? '·' : result.passed ? '✓' : '✗'}
+                        </span>
+                        <span className="sr-only">
+                          {inFlight ? 'running' : result === null ? 'not run' : result.passed ? 'passed' : 'failed'}
                         </span>
                         <span className="font-code text-ink-400 text-[10px]">{i + 1}</span>
                         <span className="font-semibold">{check.title}</span>

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {type FC, memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {type FC, memo, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react';
 
 import {GUIDES} from '@/data/guides/meta';
 import {guidePath, learnPath} from '@/lib/export';
@@ -9,6 +9,7 @@ import {scrollBehavior} from '@/lib/motion';
 import {runtimeHarness} from '@/lib/runtime/client';
 import {CPP_UNSUPPORTED} from '@/lib/runtime/cpp/support';
 import {type ProblemScore, type StepAttempt, HINT_COST, potentialScore, problemScore, STEP_POINTS} from '@/lib/scoring';
+import {tabId, tabPanelId, useTabKeys} from '@/lib/tabs';
 import {
   type Company,
   type GuideId,
@@ -58,7 +59,8 @@ import {tabClass} from './widgets/frame';
 
 /**
  * One node of the step rail: the step's number, or its status once decided (✓ accepted, ◐ revealed,
- * 🔒 locked). The title lives in the tooltip; the open step's title is the heading below.
+ * 🔒 locked). The title lives in the tooltip and the accessible name, which says the status in words;
+ * the open step's title is the heading below.
  */
 const StepNode: FC<{
   step: Step;
@@ -72,6 +74,7 @@ const StepNode: FC<{
   return (
     <button
       aria-current={active ? 'step' : undefined}
+      aria-label={`Step ${index + 1}: ${step.title}, ${locked ? 'locked' : status}`}
       className={`font-code relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold transition disabled:cursor-not-allowed ${
         active ? 'ring-iris-400/30 ring-4' : ''
       } ${
@@ -142,19 +145,19 @@ const Hints: FC<{
   const onFree = useCallback(() => setFreeAll(true), []);
   return (
     <section className="border-ink-700 bg-ink-850 mt-5 rounded-xl border p-3">
-      <p className="text-iris-400 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider">
-        <span>Hints</span>
-        <span className="font-code text-ink-300 normal-case tracking-normal">
+      <div className="flex items-center justify-between text-[11px] font-bold">
+        <h3 className="text-iris-400 uppercase tracking-wider">Hints</h3>
+        <span className="font-code text-ink-300">
           {attempt.hints}/{hints.length} used · each −{Math.round(HINT_COST * 100)}%
         </span>
-      </p>
+      </div>
       <ol className="mt-2 space-y-2">
         {hints.slice(0, visible).map((hint, i) => (
           <li className="text-ink-200 flex gap-2 text-[13px]" key={i}>
             <span className="bg-ink-700 font-code text-iris-200 mt-0.5 shrink-0 rounded px-1.5 text-[10px]">
               {i + 1}
             </span>
-            <span>{hint}</span>
+            <InlineMarkdown source={hint} />
           </li>
         ))}
       </ol>
@@ -190,6 +193,8 @@ const Solution: FC<{
   const toggleDiff = useCallback(() => setDiff(d => !d), []);
   const onLoadClick = useCallback(() => onLoad(solution), [onLoad, solution]);
   const [dialog, openDialog] = useDialog();
+  /** The section's heading: where focus lands once the confirm dialog that replaced the opener closes. */
+  const heading = useRef<HTMLHeadingElement>(null);
   const onRevealClick = useCallback(() => {
     void openDialog({
       title: 'Reveal the reference solution?',
@@ -199,13 +204,16 @@ const Solution: FC<{
       if (!ok) return;
       onReveal();
       setShown(true);
+      heading.current?.focus();
     });
   }, [openDialog, onReveal]);
   const open = attempt.status === 'open';
   return (
     <section className="border-ink-700 bg-ink-850 mt-4 rounded-xl border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-iris-400 text-[11px] font-bold uppercase tracking-wider">Reference solution</p>
+        <h3 className="text-iris-400 text-[11px] font-bold uppercase tracking-wider" ref={heading} tabIndex={-1}>
+          Reference solution
+        </h3>
         {open ? (
           <button className={`${linkClass} text-[12px]`} onClick={onRevealClick} type="button">
             Reveal (this step scores 0)
@@ -285,7 +293,7 @@ const LockedStep: FC<{
         <span>step {lockedNumber} · locked</span>
         <ConceptChip concept={locked.concept} />
       </p>
-      <h1 className="text-ink-50 mt-1 text-xl font-extrabold leading-tight">{locked.title}</h1>
+      <h2 className="text-ink-50 mt-1 text-xl font-extrabold leading-tight">{locked.title}</h2>
       <section className="border-ink-700 bg-ink-850 mt-4 rounded-xl border p-3">
         <p className="text-ink-200 text-[13px]">
           {one
@@ -310,6 +318,8 @@ LockedStep.displayName = 'LockedStep';
 
 const NO_FOCUS: readonly string[] = [];
 const NO_GUIDES: readonly GuideId[] = [];
+/** The pane's tabs, in their order on screen. */
+const PANE_TABS: readonly PaneTab[] = ['problem', 'step'];
 
 /** Below `lg` the pane sits above the editor (the playground's stacked layout) instead of beside it. */
 const STACKED = '(max-width: 1023px)';
@@ -659,6 +669,8 @@ const ProblemPane: FC<{
     const potential = potentialScore(problem.difficulty, attempt);
     const onProblemTab = useCallback(() => onTab('problem'), [onTab]);
     const onStepTab = useCallback(() => onTab('step'), [onTab]);
+    const tabs = useId();
+    const onTabKeyDown = useTabKeys(tabs, PANE_TABS, tab, onTab);
     const hasNext = stepIndex < problem.steps.length - 1;
     const done = attempt.status !== 'open';
     /** The step the pane shows: the locked one the address names, or the open step. */
@@ -732,17 +744,17 @@ const ProblemPane: FC<{
           <button className={`${ghostButtonClass} -ml-2`} onClick={onBack} type="button">
             ← problems
           </button>
-          <span
+          <div
             className={`order-last flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 ${
               narrowHeader ? '' : 'sm:order-none sm:flex-1 sm:basis-0'
             }`}>
-            <span className="text-ink-50 min-w-0 truncate text-[13px] font-bold">{problem.title}</span>
+            <h1 className="text-ink-50 min-w-0 truncate text-[13px] font-bold">{problem.title}</h1>
             <DifficultyChip difficulty={problem.difficulty} />
             {problem.tag !== undefined ? <TagChip tag={problem.tag} /> : null}
             <span className="font-code text-ink-300 shrink-0 text-[11px]">
               {score.score}/{score.max} pts
             </span>
-          </span>
+          </div>
           <button
             aria-label="download this course as Markdown"
             className={`border-ink-600 bg-ink-800 text-ink-200 hover:border-iris-400/60 hover:text-ink-50 ml-auto flex h-6 w-6 items-center justify-center rounded-md border transition ${
@@ -764,7 +776,7 @@ const ProblemPane: FC<{
               <path d="M8 2v8m0 0 3-3m-3 3L5 7M2.5 11.5v1a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1" />
             </svg>
           </button>
-          {score.done > 0 ? (
+          {score.accepted > 0 ? (
             <LinkedInButton label="share" title={`share your result card on LinkedIn: ${POST_HINT}`} url={shareUrl} />
           ) : null}
           {problem.steps.some(s => attempts[stepKey(problem.id, s.id)] !== undefined) ? (
@@ -816,27 +828,41 @@ const ProblemPane: FC<{
             onSelect={onSelectStep}
             problem={problem}
           />
-          <div className="border-ink-700 mt-3 flex items-center gap-1 border-b">
+          <div
+            aria-label="course and step"
+            className="border-ink-700 mt-3 flex items-center gap-1 border-b"
+            onKeyDown={onTabKeyDown}
+            role="tablist">
             <button
+              aria-controls={tabPanelId(tabs)}
+              aria-selected={tab === 'problem'}
               className={`border-b-2 px-2.5 py-1.5 text-[12px] font-semibold transition ${
                 tab === 'problem' ? 'border-iris-400 text-ink-50' : 'text-ink-200 hover:text-ink-50 border-transparent'
               }`}
+              id={tabId(tabs, 'problem')}
               onClick={onProblemTab}
+              role="tab"
+              tabIndex={tab === 'problem' ? 0 : -1}
               type="button">
               Description
             </button>
             <button
+              aria-controls={tabPanelId(tabs)}
+              aria-selected={tab === 'step'}
               className={`border-b-2 px-2.5 py-1.5 text-[12px] font-semibold transition ${
                 tab === 'step' ? 'border-iris-400 text-ink-50' : 'text-ink-200 hover:text-ink-50 border-transparent'
               }`}
+              id={tabId(tabs, 'step')}
               onClick={onStepTab}
+              role="tab"
+              tabIndex={tab === 'step' ? 0 : -1}
               type="button">
               Step {shownIndex + 1} of {problem.steps.length}
             </button>
           </div>
 
           {tab === 'problem' ? (
-            <div className="mt-3">
+            <div aria-labelledby={tabId(tabs, 'problem')} className="mt-3" id={tabPanelId(tabs)} role="tabpanel">
               {problem.company !== undefined ? <CompanyHeader company={problem.company} /> : null}
               <div className="text-ink-300 mb-3 flex flex-wrap items-center gap-2 text-[11px]">
                 {problem.concepts.map(c => (
@@ -844,7 +870,7 @@ const ProblemPane: FC<{
                 ))}
                 <span>~{problem.minutes} min</span>
                 <span>
-                  {problem.steps.length} steps · {points} pts each
+                  {problem.steps.length} step{problem.steps.length === 1 ? '' : 's'} · {points} pts each
                 </span>
                 {problem.learn !== undefined ? (
                   <GuideLink className="ml-auto" from={here} problemId={problem.id} />
@@ -860,15 +886,17 @@ const ProblemPane: FC<{
               ) : null}
             </div>
           ) : lockedStep !== null ? (
-            <LockedStep
-              locked={lockedStep}
-              onGoTo={onSelectStep}
-              onRevealUpTo={onRevealUpTo}
-              open={step}
-              problem={problem}
-            />
+            <div aria-labelledby={tabId(tabs, 'step')} id={tabPanelId(tabs)} role="tabpanel">
+              <LockedStep
+                locked={lockedStep}
+                onGoTo={onSelectStep}
+                onRevealUpTo={onRevealUpTo}
+                open={step}
+                problem={problem}
+              />
+            </div>
           ) : (
-            <div className="mt-3">
+            <div aria-labelledby={tabId(tabs, 'step')} className="mt-3" id={tabPanelId(tabs)} role="tabpanel">
               <p className="text-iris-300 flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
                 <span>
                   step {stepIndex + 1} · {CONCEPT_LABEL[step.concept]}
@@ -889,7 +917,7 @@ const ProblemPane: FC<{
                     : `worth ${potential} of ${points} pts`}
                 </span>
               </p>
-              <h1 className="text-ink-50 mt-1 text-xl font-extrabold leading-tight">{step.title}</h1>
+              <h2 className="text-ink-50 mt-1 text-xl font-extrabold leading-tight">{step.title}</h2>
               <p className="text-ink-300 mt-1 text-[12px]">
                 Edit <code className="font-code text-iris-200">{fileName(step.file, language)}</code> in the editor,
                 then submit.{' '}
@@ -946,7 +974,7 @@ const ProblemPane: FC<{
                 <section
                   className="border-success-400/40 bg-success-400/5 mt-4 scroll-mt-3 rounded-xl border p-3"
                   ref={debrief}>
-                  <p className="text-success-300 text-[11px] font-bold uppercase tracking-wider">Debrief</p>
+                  <h3 className="text-success-300 text-[11px] font-bold uppercase tracking-wider">Debrief</h3>
                   <div className="mt-1">
                     <Markdown highlight={leetbuildHighlighter} source={step.debrief} />
                   </div>

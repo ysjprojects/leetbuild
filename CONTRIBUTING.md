@@ -21,7 +21,7 @@ yarn install                    # Node 24 (.nvmrc), Yarn 1
 yarn dev                        # http://localhost:3000 — builds the runtime workers first (predev)
 ```
 
-Pyodide (~10 MB) and esbuild-wasm (~14 MB) are fetched from jsDelivr on first use and cached, as is PGlite. Regenerating a course's protobuf modules (`yarn protogen <course dir>`) needs `python3 -m pip install grpcio-tools==1.81.0`; its gencode matches the protobuf runtime Pyodide ships.
+Pyodide (~10 MB) and esbuild-wasm (~3 MB transferred, 14 MB unpacked) are fetched from jsDelivr on first use and cached, as is PGlite. Regenerating a course's protobuf modules (`yarn protogen <course dir>`) needs `python3 -m pip install grpcio-tools==1.81.0`; its gencode matches the protobuf runtime Pyodide ships.
 
 ## The gate
 

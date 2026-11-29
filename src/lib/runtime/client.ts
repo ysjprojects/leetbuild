@@ -47,7 +47,7 @@ export function runtimeHarness(step: Step, language: Language): string | undefin
 export const STATUS_TEXT: Record<Phase, string> = {
   pyodide: 'starting Python (downloading the runtime, ~10 MB the first time)',
   packages: 'loading FastAPI, Redis, protobuf…',
-  esbuild: 'starting TypeScript (downloading the compiler, ~14 MB the first time)',
+  esbuild: 'starting TypeScript (downloading the compiler, ~3 MB the first time)',
   go: 'starting Go (downloading the interpreter, ~9 MB the first time)',
   runtime: 'installing the LeetBuild runtime',
   torch: 'loading PyTorch (~40 MB the first time)',

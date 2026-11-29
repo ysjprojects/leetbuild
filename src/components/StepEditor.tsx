@@ -9,7 +9,7 @@ import {indentUnit} from '@codemirror/language';
 import {unifiedMergeView} from '@codemirror/merge';
 import {type Extension, Compartment, EditorState, Prec, RangeSet, StateEffect, StateField} from '@codemirror/state';
 import {type DecorationSet, Decoration, EditorView, keymap} from '@codemirror/view';
-import {type MutableRefObject, memo, useEffect, useRef, useState} from 'react';
+import {type MutableRefObject, memo, useEffect, useId, useRef, useState} from 'react';
 
 import {
   type Syntax,
@@ -64,9 +64,11 @@ const languageExtensions = (language: Syntax): Extension => [
   indentUnit.of(INDENT[language].unit),
 ];
 
-const labelExtension = (label: string | undefined, language: Syntax): Extension =>
+/** The editor's accessible name and, for an editable editor, the instruction that says how to leave it. */
+const labelExtension = (label: string | undefined, language: Syntax, describedBy: string | undefined): Extension =>
   EditorView.contentAttributes.of({
     'aria-label': label ?? `${language === 'proto' ? 'Protocol Buffers' : LANGUAGE_LABEL[language]} code`,
+    ...(describedBy === undefined ? {} : {'aria-describedby': describedBy}),
   });
 
 /** Mark (or clear, with null) the line a compile error points at. */
@@ -150,6 +152,11 @@ const StepEditor = memo(
     const pointerDown = useRef(false);
     const lastFileKey = useRef(fileKey);
     const lastResetKey = useRef(resetKey);
+    /** The diff baseline the viewer's state was built with: a new one (diff toggled, code loaded) rebuilds it. */
+    const lastOriginal = useRef(original);
+    // Tab indents inside an editor, so the way out is part of its description, read with its name.
+    const leaveHint = useId();
+    const describedBy = readOnly ? undefined : leaveHint;
     onChangeRef.current = onChange;
     onSubmitRef.current = onSubmit;
     onRunRef.current = onRun;
@@ -163,7 +170,7 @@ const StepEditor = memo(
         // already in the file (the starter's identifiers are what the learner types most).
         readOnly ? [] : [closeBrackets(), autocompletion({override: [completeAnyWord]})],
         languageCompartment.current.of(languageExtensions(language)),
-        labelCompartment.current.of(labelExtension(label, language)),
+        labelCompartment.current.of(labelExtension(label, language, describedBy)),
         diffCompartment.current.of(
           diffOriginal === null
             ? []
@@ -234,8 +241,8 @@ const StepEditor = memo(
     useEffect(() => {
       const v = view.current;
       if (v === null) return;
-      v.dispatch({effects: labelCompartment.current.reconfigure(labelExtension(label, language))});
-    }, [label, language]);
+      v.dispatch({effects: labelCompartment.current.reconfigure(labelExtension(label, language, describedBy))});
+    }, [label, language, describedBy]);
 
     // Font size, wrapping and key bindings follow the shared settings.
     useEffect(() => {
@@ -249,11 +256,9 @@ const StepEditor = memo(
       const v = view.current;
       if (v === null) return;
       if (readOnly) {
-        if (original !== null) {
-          v.setState(buildStateRef.current(value, original));
-        } else if (v.state.doc.toString() !== value) {
-          v.setState(buildStateRef.current(value, null));
-        }
+        const rediff = lastOriginal.current !== original;
+        lastOriginal.current = original;
+        if (rediff || v.state.doc.toString() !== value) v.setState(buildStateRef.current(value, original));
         return;
       }
       if (lastFileKey.current !== fileKey) {
@@ -284,7 +289,7 @@ const StepEditor = memo(
         v.dispatch({
           effects: [
             languageCompartment.current.reconfigure(languageExtensions(language)),
-            labelCompartment.current.reconfigure(labelExtension(labelRef.current, language)),
+            labelCompartment.current.reconfigure(labelExtension(labelRef.current, language, describedBy)),
             settingsCompartment.current.reconfigure(settingsExtensions(settingsRef.current, readOnly)),
           ],
         });
@@ -296,7 +301,7 @@ const StepEditor = memo(
       if (v.state.doc.toString() !== value) {
         v.dispatch({changes: {from: 0, to: v.state.doc.length, insert: value}});
       }
-    }, [value, original, readOnly, fileKey, resetKey, language]);
+    }, [value, original, readOnly, fileKey, resetKey, language, describedBy]);
 
     // The compile error's line, in whichever file is open: set after a file swap, cleared with null.
     useEffect(() => {
@@ -326,6 +331,9 @@ const StepEditor = memo(
           pointerDown.current = true;
         }}>
         <div className="min-h-0 min-w-0 flex-1" ref={host} />
+        <p className="sr-only" id={leaveHint}>
+          Press Escape, then Tab, to leave the editor.
+        </p>
         {keyboardFocus ? (
           <p
             aria-hidden

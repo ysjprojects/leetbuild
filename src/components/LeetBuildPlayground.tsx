@@ -1,6 +1,17 @@
 import type {EditorView} from '@codemirror/view';
 import Router from 'next/router';
-import {type CSSProperties, type FC, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  type CSSProperties,
+  type FC,
+  type FocusEvent,
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import {loadedProblem, loadProblem} from '@/data/problems/load';
 import {problemSummaries} from '@/data/problems/summaries';
@@ -264,15 +275,34 @@ const sameFile = (reported: string, path: string): boolean =>
 /** A check's message as a submission keeps it: enough to recognise the failure, not a whole traceback. */
 const CHECK_MESSAGE_CHARS = 400;
 
-/** A fresh badge: dismisses itself after a while; the LinkedIn action keeps it open while in use. */
+/**
+ * A fresh badge, announced politely: dismisses itself after a while, though never while the pointer
+ * is over it or focus is in it (it holds the LinkedIn action and its own dismiss).
+ */
 const BadgeToast: FC<{id: number; badge: Badge; onDismiss: (id: number) => void}> = memo(({id, badge, onDismiss}) => {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   useEffect(() => {
+    if (hovered || focused) return undefined;
     const timer = window.setTimeout(() => onDismiss(id), TOAST_MS);
     return () => window.clearTimeout(timer);
-  }, [id, onDismiss]);
+  }, [id, onDismiss, hovered, focused]);
   const onClick = useCallback(() => onDismiss(id), [id, onDismiss]);
+  const onEnter = useCallback(() => setHovered(true), []);
+  const onLeave = useCallback(() => setHovered(false), []);
+  const onFocus = useCallback(() => setFocused(true), []);
+  // Focus moving between the toast's own buttons is not leaving it.
+  const onBlur = useCallback((event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+  }, []);
   return (
-    <div className="border-iris-400/60 bg-ink-800 pointer-events-auto flex items-center gap-3 rounded-xl border p-3 shadow-2xl">
+    <div
+      className="border-iris-400/60 bg-ink-800 pointer-events-auto flex items-center gap-3 rounded-xl border p-3 shadow-2xl"
+      onBlur={onBlur}
+      onFocus={onFocus}
+      onPointerEnter={onEnter}
+      onPointerLeave={onLeave}
+      role="status">
       <BadgeGlyph badge={badge} earned size="lg" />
       <span className="min-w-0 flex-1">
         <span className="text-iris-400 block text-[11px] font-bold uppercase tracking-wider">Badge earned</span>
@@ -322,13 +352,13 @@ const FileTab: FC<{
   const name = fileName(step.file, language);
   return (
     <div
-      aria-selected={active}
       className={`border-ink-700 group relative flex shrink-0 items-stretch border-r text-[11px] transition-colors ${
         active ? 'bg-ink-850 text-ink-50' : 'text-ink-300 hover:bg-ink-800/50 hover:text-ink-100 border-b'
       }`}
-      role="tab">
+      data-active={active || undefined}>
       {active ? <span aria-hidden className="bg-iris-400 absolute inset-x-0 top-0 h-0.5" /> : null}
       <button
+        aria-pressed={active}
         className="font-code flex items-center gap-2 pl-3 pr-1"
         onClick={onClick}
         title={task ? 'the file this step builds — Submit judges it' : `built in step ${index + 1}: ${step.title}`}
@@ -369,13 +399,13 @@ const ProvidedTab: FC<{path: string; active: boolean; onOpen: (id: string) => vo
     const onCloseClick = useCallback(() => onClose(id), [onClose, id]);
     return (
       <div
-        aria-selected={active}
         className={`border-ink-700 group relative flex shrink-0 items-stretch border-r text-[11px] transition-colors ${
           active ? 'bg-ink-850 text-ink-200' : 'text-ink-400 hover:bg-ink-800/50 hover:text-ink-200 border-b'
         }`}
-        role="tab">
+        data-active={active || undefined}>
         {active ? <span aria-hidden className="bg-ink-500 absolute inset-x-0 top-0 h-0.5" /> : null}
         <button
+          aria-pressed={active}
           className="font-code flex items-center gap-1.5 pl-3 pr-1 italic"
           onClick={onClick}
           title={`${path} — provided by the course, read-only`}
@@ -433,7 +463,7 @@ const FileTabs: FC<{
   // start (the step's dot, the name) first when it is wider than the strip. The page never scrolls.
   useEffect(() => {
     const box = strip.current;
-    const tab = box?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    const tab = box?.querySelector<HTMLElement>('[data-active]');
     if (!box || !tab) return;
     const left = tab.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft;
     const right = left + tab.offsetWidth;
@@ -442,9 +472,10 @@ const FileTabs: FC<{
   }, [openFile, openTabs, width]);
   return (
     <div
+      aria-label="open files"
       className="flex min-w-[7.5rem] flex-1 items-stretch overflow-x-auto overflow-y-hidden"
       ref={stripRef}
-      role="tablist">
+      role="group">
       {openTabs.map(id => {
         if (isProvidedId(id)) {
           const path = providedPath(id);
@@ -895,6 +926,11 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
   }, [failure, step, openFile, openName]);
   /** Why Run and Submit wait while the address names a locked step. */
   const lockedTitle = `step ${lockedIndex + 1} is locked: go to step ${stepIndex + 1} to run or submit`;
+  /** What the checks pane says instead of another step's checks while a locked step is shown. */
+  const lockedNotice =
+    lockedStep === null
+      ? undefined
+      : `Step ${lockedIndex + 1} is locked: its checks open with it. Go to step ${stepIndex + 1} to run or submit.`;
   /** How much of the editor bar folds in this editor column (0 until measured: nothing folds). */
   const showLibrary = editorColumnWidth === 0 || editorColumnWidth >= LABEL_BAR_PX;
   const compactBar = editorColumnWidth > 0 && editorColumnWidth < COMPACT_BAR_PX;
@@ -1670,6 +1706,8 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       if (!ok) return;
       writeFile(openFile, starter);
       setResetKey(k => k + 1);
+      // Confirming leaves focus on the page, not the reset button: the restored file is where work resumes.
+      editorRef.current?.focus();
     });
   }, [problem, openFile, language, openDialog, writeFile]);
   const togglePane = useCallback(() => setPaneOpen(v => !v), []);
@@ -2170,6 +2208,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
                   executes={runtimeHarness(step, language) !== undefined}
                   issueUrl={issueUrl}
                   language={language}
+                  locked={lockedNotice}
                   nextTitle={problem.steps[stepIndex + 1]?.title}
                   onCertificate={certified ? onCertificate : undefined}
                   onCompare={compare}
@@ -2198,8 +2237,13 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       )}
       {celebration > 0 ? <Confetti key={celebration} onDone={onCelebrated} /> : null}
       {dialog}
+      {/*
+       * Clear of the verdict and its "next step" and debrief links: beside the IDE the verdict fills the
+       * bottom of the right column, so the stack sits at the top, under the editor's tab bar; stacked, the
+       * verdict is scrolled to the top of the screen, so the stack stays at the bottom.
+       */}
       {toasts.length > 0 ? (
-        <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[300px] flex-col gap-2">
+        <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[300px] flex-col gap-2 lg:bottom-auto lg:top-24">
           {toasts.map(t => (
             <BadgeToast badge={t.badge} id={t.id} key={t.id} onDismiss={dismissToast} />
           ))}
