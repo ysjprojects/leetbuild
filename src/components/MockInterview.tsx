@@ -45,6 +45,7 @@ import {scrollBehavior} from '@/lib/motion';
 import {checkTimeout} from '@/lib/outcome';
 import {type RuntimeStatus, getRunner, runtimeHarness, STATUS_TEXT} from '@/lib/runtime/client';
 import {stepJob} from '@/lib/runtime/job';
+import {onRestored} from '@/lib/storage';
 import {formatClock} from '@/lib/timer';
 import {
   type Difficulty,
@@ -826,6 +827,8 @@ const MockInterview: FC = memo(() => {
   const router = useRouter();
   /** The scenario the address names (`?scenario=<id>`); null on the picker. */
   const urlScenario = router.isReady && typeof router.query.scenario === 'string' ? router.query.scenario : null;
+  // A backup restored in another tab replaced the mock history shown here: reload to show the restored one.
+  useEffect(() => onRestored(() => window.location.reload()), []);
   const [phase, setPhase] = useState<Phase>('setup');
   const phaseRef = useRef(phase);
   phaseRef.current = phase;

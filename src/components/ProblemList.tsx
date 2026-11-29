@@ -36,6 +36,7 @@ import {type Profile, type StepAttempt, OPEN_ATTEMPT, problemScore, rankProgress
 import {type TimedSession, bestSession, formatClock} from '@/lib/timer';
 import {type Difficulty, type ProblemSummary, stepKey, stepPath} from '@/lib/types';
 
+import {BackupActions} from './Backup';
 import {BadgeCatalog, BadgeGlyph} from './Badges';
 import {useDialog} from './Dialog';
 import {ActivityHeatmap} from './Heatmap';
@@ -424,6 +425,7 @@ const ProfileStrip: FC<{
               Scored like a contest: each hint −20%, each wrong submission −5% (floor 25%), a revealed step 0.
             </p>
           </dl>
+          <BackupActions problems={problems} />
         </div>
       ) : null}
       {dialog}

@@ -164,21 +164,43 @@ const toAttempt = (value: unknown): MockAttempt | null => {
   return attempt;
 };
 
+/** Every scenario's attempts as stored or as a backup carries them, repaired: malformed attempts are dropped. */
+export const normalizeMockHistory = (value: unknown): Record<string, MockAttempt[]> =>
+  typeof value !== 'object' || value === null
+    ? {}
+    : Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([id, list]) => [
+          id,
+          Array.isArray(list) ? list.flatMap(item => toAttempt(item) ?? []) : [],
+        ]),
+      );
+
 /** Every scenario's attempts, newest first; empty when storage holds none or is unavailable. */
 export function loadMockHistory(): Record<string, MockAttempt[]> {
   try {
     const raw = window.localStorage.getItem(HISTORY_KEY);
-    const parsed: unknown = raw === null ? null : JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return {};
-    return Object.fromEntries(
-      Object.entries(parsed as Record<string, unknown>).map(([id, list]) => [
-        id,
-        Array.isArray(list) ? list.flatMap(item => toAttempt(item) ?? []) : [],
-      ]),
-    );
+    return normalizeMockHistory(raw === null ? null : JSON.parse(raw));
   } catch {
     return {};
   }
+}
+
+/**
+ * Replace every scenario's attempts (a restored backup; nothing is merged). Returns a function that
+ * puts back what was stored, for a restore that fails after this; throws if storage refuses it.
+ */
+export function replaceMockHistory(history: Record<string, MockAttempt[]>): () => void {
+  const previous = window.localStorage.getItem(HISTORY_KEY);
+  if (Object.keys(history).length === 0) window.localStorage.removeItem(HISTORY_KEY);
+  else window.localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  return () => {
+    try {
+      if (previous === null) window.localStorage.removeItem(HISTORY_KEY);
+      else window.localStorage.setItem(HISTORY_KEY, previous);
+    } catch {
+      // The restored history stays; the records it went with did not change.
+    }
+  };
 }
 
 /**

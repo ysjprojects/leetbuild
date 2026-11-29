@@ -52,6 +52,8 @@ interface Backend {
   deleteWorkspace(id: string): Promise<void>;
   writeProgress(progress: Progress): Promise<void>;
   writeScratchpad(id: string, pad: Scratchpad): Promise<void>;
+  /** Clear every record and write `snapshot` in their place, all or nothing (a restored backup). */
+  replaceAll(snapshot: Snapshot): Promise<void>;
 }
 
 // Storage keys are stable identifiers, not branding: renaming them would orphan existing progress.
@@ -66,6 +68,13 @@ const FALLBACK_KEY = 'leetbuild:snapshot';
 const STASH_KEY = 'leetbuild:pending';
 const WRITE_DELAY_MS = 400;
 const OPEN_TIMEOUT_MS = 4000;
+/** Where a tab restoring a backup tells the others to stop writing (`restoring`) and then to reload (`reload`). */
+const RESTORE_CHANNEL = 'leetbuild:restore';
+/**
+ * How long a restore waits between telling the other tabs to stop writing and replacing the records:
+ * a write those tabs start after the replacement would land over it, and a message takes a moment.
+ */
+const RESTORE_SETTLE_MS = 150;
 
 export const EMPTY_PROGRESS: Progress = {
   attempts: {},
@@ -162,6 +171,20 @@ class IdbBackend implements Backend {
     tx.objectStore(SCRATCHPADS).put(pad, id);
     await transactionDone(tx);
   }
+
+  async replaceAll(snapshot: Snapshot): Promise<void> {
+    const tx = this.db.transaction([WORKSPACES, PROGRESS, SCRATCHPADS], 'readwrite');
+    const workspaces = tx.objectStore(WORKSPACES);
+    const progress = tx.objectStore(PROGRESS);
+    const pads = tx.objectStore(SCRATCHPADS);
+    workspaces.clear();
+    progress.clear();
+    pads.clear();
+    for (const [id, state] of Object.entries(snapshot.workspaces)) workspaces.put(state, id);
+    progress.put(snapshot.progress, 'progress');
+    for (const [id, pad] of Object.entries(snapshot.scratchpads)) pads.put(pad, id);
+    await transactionDone(tx);
+  }
 }
 
 /** Whole snapshot as one JSON value; only used when IndexedDB cannot be opened. */
@@ -171,16 +194,7 @@ class LocalStorageBackend implements Backend {
   async readAll(): Promise<Snapshot> {
     try {
       const raw = window.localStorage.getItem(FALLBACK_KEY);
-      if (raw !== null) {
-        const parsed = JSON.parse(raw) as Partial<Snapshot>;
-        const scratchpads: Record<string, Scratchpad> = {};
-        for (const [id, pad] of Object.entries(parsed.scratchpads ?? {})) scratchpads[id] = normalizeScratchpad(pad);
-        this.snapshot = {
-          progress: normalizeProgress(parsed.progress),
-          workspaces: normalizeWorkspaces(parsed.workspaces),
-          scratchpads,
-        };
-      }
+      if (raw !== null) this.snapshot = normalizeSnapshot(JSON.parse(raw));
     } catch {
       // unreadable or unavailable: start empty
     }
@@ -209,6 +223,16 @@ class LocalStorageBackend implements Backend {
   async writeScratchpad(id: string, pad: Scratchpad): Promise<void> {
     this.snapshot.scratchpads[id] = pad;
     this.persist();
+  }
+
+  async replaceAll(snapshot: Snapshot): Promise<void> {
+    // Not `persist`: a restore that does not reach storage must fail rather than carry on in memory.
+    window.localStorage.setItem(FALLBACK_KEY, JSON.stringify(snapshot));
+    this.snapshot = {
+      progress: snapshot.progress,
+      workspaces: {...snapshot.workspaces},
+      scratchpads: {...snapshot.scratchpads},
+    };
   }
 
   private persist(): void {
@@ -342,6 +366,13 @@ const normalizeSessions = (value: unknown): TimedSession[] => {
   return sessions.slice(-SESSION_HISTORY);
 };
 
+const normalizeScratchpads = (value: unknown): Record<string, Scratchpad> => {
+  if (typeof value !== 'object' || value === null) return {};
+  const scratchpads: Record<string, Scratchpad> = {};
+  for (const [id, pad] of Object.entries(value)) scratchpads[id] = normalizeScratchpad(pad);
+  return scratchpads;
+};
+
 function normalizeProgress(value: unknown): Progress {
   if (typeof value !== 'object' || value === null)
     return {...EMPTY_PROGRESS, attempts: {}, lastStep: {}, activeDays: [], badges: {}, sessions: []};
@@ -357,6 +388,16 @@ function normalizeProgress(value: unknown): Progress {
     timer: normalizeTimer(p.timer),
     sessions: normalizeSessions(p.sessions),
     name: typeof p.name === 'string' ? p.name : '',
+  };
+}
+
+/** A snapshot as stored or as a backup carries it, repaired record by record exactly as a load repairs it. */
+export function normalizeSnapshot(value: unknown): Snapshot {
+  const s = typeof value === 'object' && value !== null ? (value as Partial<Record<keyof Snapshot, unknown>>) : {};
+  return {
+    progress: normalizeProgress(s.progress),
+    workspaces: normalizeWorkspaces(s.workspaces),
+    scratchpads: normalizeScratchpads(s.scratchpads),
   };
 }
 
@@ -404,6 +445,30 @@ const unstash = (key: string): void => {
   }
 };
 
+let restoreChannel: BroadcastChannel | null = null;
+
+/** The tab's one channel to the other LeetBuild tabs (a channel object never hears its own messages); null where unsupported. */
+const restoreChannelOf = (): BroadcastChannel | null => {
+  if (restoreChannel === null && typeof BroadcastChannel !== 'undefined') {
+    restoreChannel = new BroadcastChannel(RESTORE_CHANNEL);
+  }
+  return restoreChannel;
+};
+
+/**
+ * Run `listener` once another tab has restored a backup over this tab's records, for a page that
+ * shows them without a `ProgressStore` (the mock interview's history); returns the unsubscribe.
+ */
+export function onRestored(listener: () => void): () => void {
+  const channel = restoreChannelOf();
+  if (channel === null) return () => undefined;
+  const onMessage = (e: MessageEvent<unknown>): void => {
+    if (e.data === 'reload') listener();
+  };
+  channel.addEventListener('message', onMessage);
+  return () => channel.removeEventListener('message', onMessage);
+}
+
 export class ProgressStore {
   private backend: Promise<Backend>;
   private loading: Promise<Snapshot> | null = null;
@@ -413,6 +478,8 @@ export class ProgressStore {
   private readonly pending = new Map<string, {timer: number; run: () => Promise<void>; value: unknown}>();
   /** Writes started and not yet confirmed by the database, by record key. */
   private readonly inflight = new Map<string, {value: unknown}>();
+  /** Set once a restore replaces the records (here or in another tab): this page's state is stale, nothing more is written. */
+  private frozen = false;
 
   constructor() {
     this.backend =
@@ -424,6 +491,12 @@ export class ProgressStore {
       window.addEventListener('pagehide', () => void this.flush(true));
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') void this.flush(true);
+      });
+      // Another tab is restoring a backup: stop writing at once, so nothing stale lands over it, then reload.
+      restoreChannelOf()?.addEventListener('message', (e: MessageEvent<unknown>) => {
+        if (e.data !== 'restoring' && e.data !== 'reload') return;
+        this.freeze();
+        if (e.data === 'reload') window.location.reload();
       });
     }
   }
@@ -488,6 +561,36 @@ export class ProgressStore {
     this.schedule(`scratchpad:${id}`, pad, async () => (await this.backend).writeScratchpad(id, pad));
   }
 
+  /** Everything stored, pending writes included (and other tabs' saves): what a backup holds, what a restore replaces. */
+  async current(): Promise<Snapshot> {
+    await this.flush();
+    return (await this.backend).readAll();
+  }
+
+  /**
+   * Replace every record with `snapshot` (a restored backup; nothing is merged), then have the other
+   * tabs reload; the caller reloads this one. This page's pending writes and the stash are dropped
+   * and it writes nothing more, nor do the other tabs once told: any of them would put back the
+   * state being replaced. Rejects, with nothing replaced, if the database refuses the write.
+   */
+  async replaceAll(snapshot: Snapshot): Promise<void> {
+    this.freeze();
+    stashPut({});
+    const channel = restoreChannelOf();
+    channel?.postMessage('restoring');
+    try {
+      const settled = Promise.withResolvers<void>();
+      window.setTimeout(settled.resolve, RESTORE_SETTLE_MS);
+      await settled.promise;
+      await (await this.backend).replaceAll(snapshot);
+      this.snapshot = snapshot;
+      this.loading = Promise.resolve(snapshot);
+    } finally {
+      // Reloaded either way: on a failure the records are as they were, but the other tabs dropped their pending writes.
+      channel?.postMessage('reload');
+    }
+  }
+
   /**
    * Run every pending write now. A page going away cannot count on them, nor on the writes already
    * running: an IndexedDB transaction still open when the page unloads is aborted. With `stash`,
@@ -495,6 +598,7 @@ export class ProgressStore {
    * applies them.
    */
   async flush(stash = false): Promise<void> {
+    if (this.frozen) return;
     const runs = Array.from(this.pending);
     for (const [, p] of runs) window.clearTimeout(p.timer);
     this.pending.clear();
@@ -506,7 +610,14 @@ export class ProgressStore {
     await Promise.all(runs.map(([key, p]) => this.write(key, p.value, p.run)));
   }
 
+  private freeze(): void {
+    this.frozen = true;
+    for (const p of this.pending.values()) window.clearTimeout(p.timer);
+    this.pending.clear();
+  }
+
   private schedule(key: string, value: unknown, run: () => Promise<void>): void {
+    if (this.frozen) return;
     const existing = this.pending.get(key);
     if (existing !== undefined) window.clearTimeout(existing.timer);
     const timer = window.setTimeout(() => {
