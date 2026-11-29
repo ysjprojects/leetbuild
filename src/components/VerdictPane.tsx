@@ -84,7 +84,7 @@ const PHASE: Record<Phase, Stage> = {
   },
   go: {doing: 'Downloading the Go interpreter', step: 'Download the Go interpreter (~9 MB)', short: 'downloading Go…'},
   runtime: {doing: 'Installing the LeetBuild runtime', step: 'Install the LeetBuild runtime', short: 'installing…'},
-  torch: {doing: 'Loading PyTorch', step: 'Load PyTorch (~40 MB)', short: 'loading PyTorch…'},
+  torch: {doing: 'Loading PyTorch', step: 'Load PyTorch (~36 MB)', short: 'loading PyTorch…'},
   clang: {
     doing: 'Downloading the C++ compiler',
     step: 'Download the C++ compiler and its libraries (~30 MB)',
@@ -1100,7 +1100,7 @@ const VerdictPane: FC<{
                       ? `Submit (${SUBMIT_KEYS}) checks the shape of your code: each check is a property a correct implementation has. Run (${RUN_KEYS}) runs ${fileName(
                           step.file,
                           language,
-                        )} here in the browser as a program — Python with PyTorch on the CPU — and shows its self-test in the console; nothing is recorded. The first run downloads PyTorch (~40 MB).`
+                        )} here in the browser as a program — Python with PyTorch on the CPU — and shows its self-test in the console; nothing is recorded. PyTorch (~36 MB) downloads as soon as the step opens.`
                       : `Submit (${SUBMIT_KEYS}) to run the checks. Each one is a property a correct implementation has; failures show what was expected.`}
                   </p>
                 ) : (

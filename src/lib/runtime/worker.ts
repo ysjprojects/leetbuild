@@ -8,7 +8,16 @@ import type {PyodideInterface} from 'pyodide';
 
 import {createDbBridge, openPgliteFromCdn} from './db';
 import {luaEval} from './lua';
-import {type Assets, bootPython, loadTorch, needsTorch, PYODIDE_INDEX_URL, runPython} from './python';
+import {
+  type Assets,
+  bootPython,
+  loadServices,
+  loadTorch,
+  needsTorch,
+  prefetchBoot,
+  PYODIDE_INDEX_URL,
+  runPython,
+} from './python';
 import type {WorkerIn, WorkerOut} from './types';
 
 /** Pyodide comes from the CDN at run time: it locates its own .wasm/.data next to its module URL. */
@@ -23,7 +32,13 @@ const scope = self as unknown as WorkerScope;
 const post = (message: WorkerOut): void => scope.postMessage(message);
 
 let booting: Promise<PyodideInterface> | null = null;
+/** PyTorch, once loaded or loading: by a PyTorch step's boot, or later for the first program that imports it. */
 let torch: Promise<void> | null = null;
+/**
+ * FastAPI and protobuf, once loaded or loading: by any other boot, or after a PyTorch step's for the
+ * first harness run.
+ */
+let services: Promise<void> | null = null;
 
 /** The runtime's assets, from this site's `/py`. */
 const assets: Assets = {
@@ -34,34 +49,63 @@ const assets: Assets = {
   },
 };
 
-const boot = async (): Promise<PyodideInterface> => {
+/** Boot the runtime: with PyTorch for a PyTorch step's program (`forTorch`), else with FastAPI and protobuf. */
+const boot = async (forTorch: boolean): Promise<PyodideInterface> => {
   post({type: 'phase', phase: 'pyodide'});
+  // The site's files download while Pyodide does.
+  const files = prefetchBoot(assets, forTorch);
   // Runtime imports on purpose: the npm copies bundled by webpack would look for their wasm/data
   // files inside the bundle; the CDN copies resolve them relative to their own URL.
   const {loadPyodide} = (await import(/* webpackIgnore: true */ PYODIDE_MODULE_URL)) as typeof import('pyodide');
   const pyodide = await loadPyodide({indexURL: PYODIDE_INDEX_URL});
-  await bootPython(pyodide, assets, {luaEval, db: createDbBridge(openPgliteFromCdn)}, phase =>
-    post({type: 'phase', phase}),
+  await bootPython(
+    pyodide,
+    files,
+    {luaEval, db: createDbBridge(openPgliteFromCdn)},
+    phase => post({type: 'phase', phase}),
+    forTorch,
   );
+  if (forTorch) torch = Promise.resolve();
+  else services = Promise.resolve();
   post({type: 'ready'});
   return pyodide;
 };
 
-/** PyTorch, loaded on the first program that imports it (~40 MB the first time, then cached). */
-const withTorch = (pyodide: PyodideInterface): Promise<void> => {
-  if (torch === null) {
-    post({type: 'phase', phase: 'torch'});
-    torch = loadTorch(pyodide, assets).catch(error => {
-      torch = null;
+/**
+ * Load what the boot left out, once (a failure is retried by the next run that needs it), reporting
+ * `phase` while it loads and ready after.
+ */
+const extend = (phase: 'packages' | 'torch', load: () => Promise<void>, reset: () => void): Promise<void> => {
+  post({type: 'phase', phase});
+  return load().then(
+    () => post({type: 'ready'}),
+    error => {
+      reset();
       throw error;
-    });
-  }
-  return torch;
+    },
+  );
 };
 
-const ready = (): Promise<PyodideInterface> => {
+/** PyTorch, for a program that imports it in a runtime booted without it (~36 MB the first time, then cached). */
+const withTorch = (pyodide: PyodideInterface): Promise<void> =>
+  (torch ??= extend(
+    'torch',
+    () => loadTorch(pyodide, assets),
+    () => (torch = null),
+  ));
+
+/** FastAPI and protobuf, for a harness run in a runtime booted for a PyTorch step. */
+const withServices = (pyodide: PyodideInterface): Promise<void> =>
+  (services ??= extend(
+    'packages',
+    () => loadServices(pyodide),
+    () => (services = null),
+  ));
+
+/** The booted runtime; a boot this starts loads PyTorch when `forTorch`. */
+const ready = (forTorch: boolean): Promise<PyodideInterface> => {
   if (booting === null) {
-    booting = boot().catch(error => {
+    booting = boot(forTorch).catch(error => {
       booting = null;
       throw error;
     });
@@ -72,17 +116,23 @@ const ready = (): Promise<PyodideInterface> => {
 scope.onmessage = async event => {
   const message = event.data;
   if (message.type === 'boot') {
+    // For a PyTorch step, PyTorch loads now: with the boot, or into the runtime another step booted.
+    const forTorch = message.torch === true;
     try {
-      await ready();
+      const pyodide = await ready(forTorch);
+      if (forTorch) await withTorch(pyodide);
     } catch (error) {
       post({type: 'boot-failed', message: error instanceof Error ? error.message : String(error)});
     }
     return;
   }
+  const {job} = message;
+  const forTorch = job.program === true && needsTorch(job);
   let pyodide: PyodideInterface;
   try {
-    pyodide = await ready();
-    if (message.job.program === true && needsTorch(message.job)) await withTorch(pyodide);
+    pyodide = await ready(forTorch);
+    if (forTorch) await withTorch(pyodide);
+    else if (job.program !== true) await withServices(pyodide);
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
     post({
@@ -97,6 +147,6 @@ scope.onmessage = async event => {
   post({
     type: 'result',
     id,
-    result: await runPython(pyodide, message.job, line => post({type: 'output', id, ...line})),
+    result: await runPython(pyodide, job, line => post({type: 'output', id, ...line})),
   });
 };

@@ -50,7 +50,7 @@ export const STATUS_TEXT: Record<Phase, string> = {
   esbuild: 'starting TypeScript (downloading the compiler, ~3 MB the first time)',
   go: 'starting Go (downloading the interpreter, ~9 MB the first time)',
   runtime: 'installing the LeetBuild runtime',
-  torch: 'loading PyTorch (~40 MB the first time)',
+  torch: 'loading PyTorch (~36 MB the first time)',
   clang: 'starting C++ (downloading the compiler, ~30 MB the first time)',
 };
 
@@ -85,9 +85,13 @@ export class RuntimeRunner {
     return () => this.listeners.delete(listener);
   }
 
-  /** Start booting now so the first submit does not wait for the download. */
-  prewarm(): void {
-    if (this.worker === null) this.spawn().postMessage({type: 'boot'} satisfies WorkerIn);
+  /**
+   * Start booting now so the first submit does not wait for the download; with PyTorch (`torch`, a
+   * PyTorch step's program, Python only) even when the runtime is already up, so it loads before Run.
+   */
+  prewarm(torch = false): void {
+    if (this.worker !== null && !torch) return;
+    (this.worker ?? this.spawn()).postMessage({type: 'boot', torch} satisfies WorkerIn);
   }
 
   /** Run a job; `onOutput` gets each line the run prints while it runs. */
@@ -120,6 +124,13 @@ export class RuntimeRunner {
   private receive(message: WorkerOut): void {
     switch (message.type) {
       case 'phase':
+        // Loading more of the runtime (PyTorch, or FastAPI after a PyTorch boot): no run's budget runs
+        // until the worker is ready again.
+        this.ready = false;
+        for (const pending of this.pending.values()) {
+          if (pending.timer !== null) window.clearTimeout(pending.timer);
+          pending.timer = null;
+        }
         this.setStatus({state: 'booting', phase: message.phase});
         return;
       case 'ready':

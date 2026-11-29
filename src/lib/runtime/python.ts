@@ -14,8 +14,16 @@ import type {OutputLine, RunJob, RunResult, RuntimeCheckResult} from './types';
 
 export const PYODIDE_VERSION = '314.0.7';
 export const PYODIDE_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
-/** Pyodide-built packages the runtime loads from the CDN (their dependencies come along). */
-export const PYODIDE_PACKAGES = ['fastapi', 'httpx', 'sortedcontainers', 'protobuf', 'micropip'];
+/**
+ * Pyodide-built packages every boot loads from the CDN (their dependencies come along): the runtime's own
+ * modules import httpx, starlette (with anyio) and fakeredis (with sortedcontainers), a program run included.
+ */
+export const PYODIDE_PACKAGES = ['httpx', 'starlette', 'anyio', 'sortedcontainers', 'micropip'];
+/**
+ * What a course's harness and code import besides: FastAPI (with pydantic) and protobuf. A PyTorch step's
+ * program never does, so a boot for one leaves them until the first harness run (`loadServices`).
+ */
+export const SERVICE_PACKAGES = ['fastapi', 'protobuf'];
 /** Pure-Python wheels vendored under `public/py/wheels` (not built into Pyodide). */
 export const WHEELS = ['redis-8.1.0-py3-none-any.whl', 'fakeredis-2.39.0-py3-none-any.whl'];
 /**
@@ -24,7 +32,14 @@ export const WHEELS = ['redis-8.1.0-py3-none-any.whl', 'fakeredis-2.39.0-py3-non
  * `public/py/torch/` (scripts/fetch-torch.ts), with the Pyodide packages it imports.
  */
 export const TORCH_WHEEL = 'torch-2.13.0+pyodide314.0.2.r7-cp314-cp314-pyemscripten_2026_0_wasm32.whl';
-export const TORCH_PACKAGES = ['numpy', 'typing-extensions', 'sympy', 'networkx', 'jinja2', 'fsspec'];
+export const TORCH_PACKAGES = ['numpy', 'typing-extensions', 'sympy', 'jinja2', 'fsspec'];
+/**
+ * Torch's requirements loaded from their wheel's URL, which skips the dependencies Pyodide's lock gives
+ * them: networkx's are matplotlib, pillow, fonttools, setuptools and more (~10 MB), which neither
+ * `import torch` nor any course's program imports (torch reaches matplotlib only to draw debugging
+ * plots, setuptools only to build C++ extensions).
+ */
+const TORCH_PACKAGES_WITHOUT_DEPS = ['networkx'];
 /** The runtime's own modules under `public/py/runtime`, copied into Pyodide's filesystem at boot. */
 export const RUNTIME_FILES = [
   'leetbuild/__init__.py',
@@ -49,7 +64,7 @@ const WHEEL_DIR = '/wheels';
 const WORK_DIR = '/work';
 const SUPPORT_DIR = '/support';
 
-export type BootPhase = 'pyodide' | 'packages' | 'runtime';
+export type BootPhase = 'pyodide' | 'packages' | 'torch' | 'runtime';
 
 export interface Assets {
   /** Read a file under `public/py/` (e.g. `wheels/redis-….whl`, `runtime/leetbuild/kafka.py`). */
@@ -98,22 +113,76 @@ const writeTree = (pyodide: PyodideInterface, root: string, files: Record<string
   }
 };
 
-/** Turn a fresh Pyodide instance into the LeetBuild runtime. Idempotent per instance. */
+/** Pyodide's package loading, without its "Loading numpy…" lines. */
+const QUIET = {messageCallback: () => undefined};
+
+/** The files a boot reads, by path under `public/py/`. */
+const wheelPaths = WHEELS.map(wheel => `wheels/${wheel}`);
+const runtimePaths = RUNTIME_FILES.map(file => `runtime/${file}`);
+const TORCH_PATH = `torch/${TORCH_WHEEL}`;
+
+/** PyTorch's Pyodide packages, as `loadPackage` takes them. */
+const torchPackages = (pyodide: PyodideInterface): string[] => [
+  ...TORCH_PACKAGES,
+  ...TORCH_PACKAGES_WITHOUT_DEPS.map(name => `${PYODIDE_INDEX_URL}${pyodide.lockfile.packages[name].file_name}`),
+];
+
+const writeWheel = (pyodide: PyodideInterface, path: string, data: Uint8Array): void => {
+  mkdirTree(pyodide, WHEEL_DIR);
+  pyodide.FS.writeFile(`${WHEEL_DIR}/${path.split('/').pop()}`, data);
+};
+
+const installWheels = (paths: string[]): string => {
+  const urls = paths.map(path => `"emfs:${WHEEL_DIR}/${path.split('/').pop()}"`);
+  return `await micropip.install([${urls.join(', ')}], deps=False)`;
+};
+
+/**
+ * `assets` with every file `bootPython(…, torch)` reads requested now, all at once, so the boot waits for
+ * the slowest instead of one round trip after another: call it before Pyodide loads. Each file is handed
+ * out once, so the PyTorch wheel (27 MB) is not held after the boot writes it.
+ */
+export function prefetchBoot(assets: Assets, torch: boolean): Assets {
+  const reads = new Map<string, Promise<Uint8Array>>();
+  for (const path of [...wheelPaths, ...runtimePaths, ...(torch ? [TORCH_PATH] : [])]) {
+    const read = assets.read(path);
+    // The boot awaits it once Pyodide is up and reports a failure then; until then it is not an unhandled rejection.
+    void read.catch(() => undefined);
+    reads.set(path, read);
+  }
+  return {
+    read: path => {
+      const read = reads.get(path) ?? assets.read(path);
+      reads.delete(path);
+      return read;
+    },
+  };
+}
+
+/**
+ * Turn a fresh Pyodide instance into the LeetBuild runtime: for a PyTorch step's program with PyTorch
+ * imported and FastAPI and protobuf left for `loadServices` (`torch`), else with those and without
+ * PyTorch. The CDN's packages and the site's files download side by side. Idempotent per instance.
+ */
 export async function bootPython(
   pyodide: PyodideInterface,
   assets: Assets,
   host: HostBridges,
   onPhase?: (phase: BootPhase) => void,
+  torch = false,
 ): Promise<void> {
-  onPhase?.('packages');
-  await pyodide.loadPackage(PYODIDE_PACKAGES, {messageCallback: () => undefined});
+  onPhase?.(torch ? 'torch' : 'packages');
+  const [, wheelData, runtimeData] = await Promise.all([
+    pyodide.loadPackage([...PYODIDE_PACKAGES, ...(torch ? torchPackages(pyodide) : SERVICE_PACKAGES)], QUIET),
+    Promise.all(wheelPaths.map(path => assets.read(path))),
+    Promise.all(runtimePaths.map(path => assets.read(path))),
+  ]);
   onPhase?.('runtime');
-  mkdirTree(pyodide, WHEEL_DIR);
-  for (const wheel of WHEELS) pyodide.FS.writeFile(`${WHEEL_DIR}/${wheel}`, await assets.read(`wheels/${wheel}`));
-  for (const file of RUNTIME_FILES) {
+  wheelPaths.forEach((path, i) => writeWheel(pyodide, path, wheelData[i]));
+  RUNTIME_FILES.forEach((file, i) => {
     mkdirTree(pyodide, `${RUNTIME_DIR}/${file.split('/').slice(0, -1).join('/')}`);
-    pyodide.FS.writeFile(`${RUNTIME_DIR}/${file}`, await assets.read(`runtime/${file}`));
-  }
+    pyodide.FS.writeFile(`${RUNTIME_DIR}/${file}`, runtimeData[i]);
+  });
   pyodide.registerJsModule('leetbuild_host', {
     lua_eval: host.luaEval,
     db_query: (sql: string, paramsJson: string) => host.db.query(sql, paramsJson),
@@ -121,23 +190,37 @@ export async function bootPython(
   });
   await pyodide.runPythonAsync(`
 import micropip, sys
-await micropip.install([${WHEELS.map(w => `"emfs:${WHEEL_DIR}/${w}"`).join(', ')}], deps=False)
+${installWheels(wheelPaths)}
 sys.path.insert(0, ${JSON.stringify(RUNTIME_DIR)})
 import leetbuild
 leetbuild.boot()
 `);
+  // The runtime boots while the PyTorch wheel, the largest download by far, is still arriving.
+  if (torch) {
+    onPhase?.('torch');
+    await loadTorch(pyodide, assets);
+  }
 }
 
-/** Load PyTorch into a booted runtime: once per instance, before the first program that imports it. */
+/** Load PyTorch into a runtime booted without it: once per instance, before the first program that imports it. */
 export async function loadTorch(pyodide: PyodideInterface, assets: Assets): Promise<void> {
-  await pyodide.loadPackage(TORCH_PACKAGES, {messageCallback: () => undefined});
-  mkdirTree(pyodide, WHEEL_DIR);
-  pyodide.FS.writeFile(`${WHEEL_DIR}/${TORCH_WHEEL}`, await assets.read(`torch/${TORCH_WHEEL}`));
+  // The wheel downloads alongside the packages it needs, not after them (a PyTorch boot has loaded those).
+  const [, wheel] = await Promise.all([pyodide.loadPackage(torchPackages(pyodide), QUIET), assets.read(TORCH_PATH)]);
+  writeWheel(pyodide, TORCH_PATH, wheel);
   await pyodide.runPythonAsync(`
 import micropip
-await micropip.install(${JSON.stringify(`emfs:${WHEEL_DIR}/${TORCH_WHEEL}`)}, deps=False)
+${installWheels([TORCH_PATH])}
 import torch
 `);
+}
+
+/**
+ * Load FastAPI and protobuf into a runtime booted for a PyTorch step: once per instance, before its
+ * first harness run. `leetbuild.boot()` has already made starlette run sync code inline, and FastAPI
+ * takes starlette's helpers as it imports them, so its endpoints run inline as after a full boot.
+ */
+export async function loadServices(pyodide: PyodideInterface): Promise<void> {
+  await pyodide.loadPackage(SERVICE_PACKAGES, QUIET);
 }
 
 /** Whether a job's files import PyTorch (a deep-learning step's program): `loadTorch` must run first. */

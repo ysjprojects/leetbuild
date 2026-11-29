@@ -1347,9 +1347,10 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
     return runner.onStatus(setRuntimeStatus);
   }, [runner]);
 
-  // A step that runs in the browser boots the runtime as soon as it opens, so Submit does not wait for the download.
+  // A step that runs in the browser boots the runtime as soon as it opens, so Submit does not wait for the download;
+  // a PyTorch step's program loads PyTorch with it, so Run does not either.
   useEffect(() => {
-    if (loaded && step !== null && (runtimeHarness(step, language) !== undefined || program)) runner?.prewarm();
+    if (loaded && step !== null && (runtimeHarness(step, language) !== undefined || program)) runner?.prewarm(program);
   }, [loaded, step, language, runner, program]);
 
   /**

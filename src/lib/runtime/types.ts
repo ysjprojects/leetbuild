@@ -75,7 +75,9 @@ export interface OutputLine {
 /** Boot phases the runtimes report: Pyodide's, esbuild's, the Go interpreter's, the LeetBuild runtime itself, PyTorch, clang's. */
 export type Phase = 'pyodide' | 'packages' | 'esbuild' | 'go' | 'runtime' | 'torch' | 'clang';
 
-export type WorkerIn = {type: 'boot'} | {type: 'run'; id: number; job: RunJob};
+export type WorkerIn =
+  /** Boot now, ahead of the first run: with PyTorch when the step runs a PyTorch program (Python only). */
+  {type: 'boot'; torch?: boolean} | {type: 'run'; id: number; job: RunJob};
 export type WorkerOut =
   | {type: 'phase'; phase: Phase}
   | {type: 'ready'}
