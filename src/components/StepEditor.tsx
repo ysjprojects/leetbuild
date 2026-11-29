@@ -16,8 +16,10 @@ import {
   editorExtensions,
   editorLanguage,
   INDENT,
+  loadVim,
   settingsExtensions,
   viewerExtensions,
+  vimPending,
 } from '@/lib/editor';
 import {useEditorSettings} from '@/lib/editorSettings';
 import {LANGUAGE_LABEL} from '@/lib/types';
@@ -244,11 +246,22 @@ const StepEditor = memo(
       v.dispatch({effects: labelCompartment.current.reconfigure(labelExtension(label, language, describedBy))});
     }, [label, language, describedBy]);
 
-    // Font size, wrapping and key bindings follow the shared settings.
+    // Font size, wrapping and key bindings follow the shared settings. Vim's bindings are imported on
+    // first use; once they arrive the editor is configured again, unless the settings moved on meanwhile.
     useEffect(() => {
       const v = view.current;
-      if (v === null) return;
-      v.dispatch({effects: settingsCompartment.current.reconfigure(settingsExtensions(settings, readOnly))});
+      if (v === null) return undefined;
+      const configure = (): void =>
+        v.dispatch({effects: settingsCompartment.current.reconfigure(settingsExtensions(settings, readOnly))});
+      configure();
+      if (!vimPending(settings, readOnly)) return undefined;
+      let current = true;
+      void loadVim().then(loaded => {
+        if (loaded && current) configure();
+      });
+      return () => {
+        current = false;
+      };
     }, [settings, readOnly]);
 
     // Viewers follow `value`/`original`; editors swap states on `fileKey` and replace in place on `resetKey`.

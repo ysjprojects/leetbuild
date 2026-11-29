@@ -1,113 +1,87 @@
-import type {FC} from 'react';
+import dynamic, {type DynamicOptionsLoadingProps} from 'next/dynamic';
+import {type ComponentType, type FC, memo} from 'react';
 
 import type {WidgetRenderer} from '../Markdown';
-import AttentionHeatmap from './AttentionHeatmap';
-import BankConflicts from './BankConflicts';
-import BpeMerges from './BpeMerges';
-import CacheAside from './CacheAside';
-import Coalescing from './Coalescing';
-import ConsumerGroups from './ConsumerGroups';
-import CudaGrid from './CudaGrid';
-import DeadlineRetry from './DeadlineRetry';
-import DeliverySemantics from './DeliverySemantics';
-import DiffusionNoise from './DiffusionNoise';
-import DpoLoss from './DpoLoss';
-import FloatFormats from './FloatFormats';
-import GqaHeads from './GqaHeads';
-import GradClip from './GradClip';
-import GrpcStreams from './GrpcStreams';
-import GrpoAdvantages from './GrpoAdvantages';
-import HttpLifecycle from './HttpLifecycle';
-import Idempotency from './Idempotency';
-import Int4Quant from './Int4Quant';
-import KafkaPartitions from './KafkaPartitions';
-import KvCache from './KvCache';
-import LoraRank from './LoraRank';
-import LrSchedule from './LrSchedule';
-import ModelSize from './ModelSize';
-import MoeRouting from './MoeRouting';
-import NormCompare from './NormCompare';
-import Nvfp4Block from './Nvfp4Block';
-import OnlineSoftmax from './OnlineSoftmax';
-import OptimizerPaths from './OptimizerPaths';
-import OrderBook from './OrderBook';
-import Outbox from './Outbox';
-import PagedKv from './PagedKv';
-import PercentRollout from './PercentRollout';
-import Roofline from './Roofline';
-import RopeRotation from './RopeRotation';
-import Sampling from './Sampling';
-import ScanSweep from './ScanSweep';
-import SequencePacking from './SequencePacking';
-import SoftmaxStability from './SoftmaxStability';
-import SpeculativeDecoding from './SpeculativeDecoding';
-import StatusCodes from './StatusCodes';
-import StochasticRounding from './StochasticRounding';
-import StreamTimeline from './StreamTimeline';
-import TensorParallel from './TensorParallel';
-import TiledMatmul from './TiledMatmul';
-import TokenBucket from './TokenBucket';
-import VarianceCancellation from './VarianceCancellation';
-import WarpReduce from './WarpReduce';
-import ZeroMemory from './ZeroMemory';
 
 /** Every widget receives the JSON object written after its name in `:::widget name {...}`. */
 export interface WidgetProps {
   params: Record<string, unknown>;
 }
 
-/** Names must match src/leetbuild/widgets.ts (the catalog problem authors see). */
-export const WIDGET_COMPONENTS: Record<string, FC<WidgetProps>> = {
-  'http-lifecycle': HttpLifecycle,
-  'status-codes': StatusCodes,
-  idempotency: Idempotency,
-  'grpc-streams': GrpcStreams,
-  'deadline-retry': DeadlineRetry,
-  'kafka-partitions': KafkaPartitions,
-  'consumer-groups': ConsumerGroups,
-  'delivery-semantics': DeliverySemantics,
-  'cache-aside': CacheAside,
-  'token-bucket': TokenBucket,
-  outbox: Outbox,
-  'order-book': OrderBook,
-  'percent-rollout': PercentRollout,
+/**
+ * Stands in for a widget while its code loads: an empty frame of a typical widget's height, so the
+ * text below moves little when the widget arrives. Pre-rendered pages never show it (the server
+ * rendered the widget and Next loads its chunk before hydrating); a course pane opened in the app does.
+ */
+const WidgetPlaceholder: FC<{failed: boolean}> = memo(({failed}) =>
+  failed ? (
+    <div className="border-danger-400/60 text-danger-200 my-3 rounded-lg border border-dashed p-3 text-[12px]">
+      This widget did not load. Reload the page to try again.
+    </div>
+  ) : (
+    <div aria-hidden className="border-ink-700 bg-ink-850 my-3 h-72 rounded-xl border" />
+  ),
+);
+WidgetPlaceholder.displayName = 'WidgetPlaceholder';
+
+/** `dynamic()` wants a plain render function. */
+const loading = ({error}: DynamicOptionsLoadingProps): JSX.Element => <WidgetPlaceholder failed={error != null} />;
+
+/**
+ * Names must match src/lib/widgets.ts (the catalog problem authors see). Each widget is a chunk of
+ * its own: a page uses a handful of the fifty and downloads only those.
+ */
+export const WIDGET_COMPONENTS: Record<string, ComponentType<WidgetProps>> = {
+  'http-lifecycle': dynamic(() => import('./HttpLifecycle'), {loading}),
+  'status-codes': dynamic(() => import('./StatusCodes'), {loading}),
+  idempotency: dynamic(() => import('./Idempotency'), {loading}),
+  'grpc-streams': dynamic(() => import('./GrpcStreams'), {loading}),
+  'deadline-retry': dynamic(() => import('./DeadlineRetry'), {loading}),
+  'kafka-partitions': dynamic(() => import('./KafkaPartitions'), {loading}),
+  'consumer-groups': dynamic(() => import('./ConsumerGroups'), {loading}),
+  'delivery-semantics': dynamic(() => import('./DeliverySemantics'), {loading}),
+  'cache-aside': dynamic(() => import('./CacheAside'), {loading}),
+  'token-bucket': dynamic(() => import('./TokenBucket'), {loading}),
+  outbox: dynamic(() => import('./Outbox'), {loading}),
+  'order-book': dynamic(() => import('./OrderBook'), {loading}),
+  'percent-rollout': dynamic(() => import('./PercentRollout'), {loading}),
   // deep learning
-  'softmax-stability': SoftmaxStability,
-  sampling: Sampling,
-  'attention-heatmap': AttentionHeatmap,
-  'online-softmax': OnlineSoftmax,
-  'kv-cache': KvCache,
-  'paged-kv': PagedKv,
-  'rope-rotation': RopeRotation,
-  'model-size': ModelSize,
-  'optimizer-paths': OptimizerPaths,
-  'lr-schedule': LrSchedule,
-  'grad-clip': GradClip,
-  'norm-compare': NormCompare,
-  'variance-cancellation': VarianceCancellation,
-  'float-formats': FloatFormats,
-  'bpe-merges': BpeMerges,
-  'diffusion-noise': DiffusionNoise,
-  'lora-rank': LoraRank,
-  'moe-routing': MoeRouting,
-  'dpo-loss': DpoLoss,
-  'sequence-packing': SequencePacking,
-  'int4-quant': Int4Quant,
-  'nvfp4-block': Nvfp4Block,
-  'stochastic-rounding': StochasticRounding,
-  'speculative-decoding': SpeculativeDecoding,
-  'grpo-advantages': GrpoAdvantages,
-  'gqa-heads': GqaHeads,
-  'zero-memory': ZeroMemory,
-  'tensor-parallel': TensorParallel,
-  'cuda-grid': CudaGrid,
-  coalescing: Coalescing,
-  roofline: Roofline,
-  'warp-reduce': WarpReduce,
-  'bank-conflicts': BankConflicts,
-  'scan-sweep': ScanSweep,
-  'tiled-matmul': TiledMatmul,
-  'stream-timeline': StreamTimeline,
+  'softmax-stability': dynamic(() => import('./SoftmaxStability'), {loading}),
+  sampling: dynamic(() => import('./Sampling'), {loading}),
+  'attention-heatmap': dynamic(() => import('./AttentionHeatmap'), {loading}),
+  'online-softmax': dynamic(() => import('./OnlineSoftmax'), {loading}),
+  'kv-cache': dynamic(() => import('./KvCache'), {loading}),
+  'paged-kv': dynamic(() => import('./PagedKv'), {loading}),
+  'rope-rotation': dynamic(() => import('./RopeRotation'), {loading}),
+  'model-size': dynamic(() => import('./ModelSize'), {loading}),
+  'optimizer-paths': dynamic(() => import('./OptimizerPaths'), {loading}),
+  'lr-schedule': dynamic(() => import('./LrSchedule'), {loading}),
+  'grad-clip': dynamic(() => import('./GradClip'), {loading}),
+  'norm-compare': dynamic(() => import('./NormCompare'), {loading}),
+  'variance-cancellation': dynamic(() => import('./VarianceCancellation'), {loading}),
+  'float-formats': dynamic(() => import('./FloatFormats'), {loading}),
+  'bpe-merges': dynamic(() => import('./BpeMerges'), {loading}),
+  'diffusion-noise': dynamic(() => import('./DiffusionNoise'), {loading}),
+  'lora-rank': dynamic(() => import('./LoraRank'), {loading}),
+  'moe-routing': dynamic(() => import('./MoeRouting'), {loading}),
+  'dpo-loss': dynamic(() => import('./DpoLoss'), {loading}),
+  'sequence-packing': dynamic(() => import('./SequencePacking'), {loading}),
+  'int4-quant': dynamic(() => import('./Int4Quant'), {loading}),
+  'nvfp4-block': dynamic(() => import('./Nvfp4Block'), {loading}),
+  'stochastic-rounding': dynamic(() => import('./StochasticRounding'), {loading}),
+  'speculative-decoding': dynamic(() => import('./SpeculativeDecoding'), {loading}),
+  'grpo-advantages': dynamic(() => import('./GrpoAdvantages'), {loading}),
+  'gqa-heads': dynamic(() => import('./GqaHeads'), {loading}),
+  'zero-memory': dynamic(() => import('./ZeroMemory'), {loading}),
+  'tensor-parallel': dynamic(() => import('./TensorParallel'), {loading}),
+  'cuda-grid': dynamic(() => import('./CudaGrid'), {loading}),
+  coalescing: dynamic(() => import('./Coalescing'), {loading}),
+  roofline: dynamic(() => import('./Roofline'), {loading}),
+  'warp-reduce': dynamic(() => import('./WarpReduce'), {loading}),
+  'bank-conflicts': dynamic(() => import('./BankConflicts'), {loading}),
+  'scan-sweep': dynamic(() => import('./ScanSweep'), {loading}),
+  'tiled-matmul': dynamic(() => import('./TiledMatmul'), {loading}),
+  'stream-timeline': dynamic(() => import('./StreamTimeline'), {loading}),
 };
 
 export const renderWidget: WidgetRenderer = (name, params) => {

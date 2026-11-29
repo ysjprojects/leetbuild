@@ -29,7 +29,7 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
-import {vim} from '@replit/codemirror-vim';
+import type {vim} from '@replit/codemirror-vim';
 
 import {changeGutter} from './changeGutter';
 import type {EditorSettings} from './editorSettings';
@@ -115,14 +115,46 @@ export function editorExtensions(baseline: string | null = null): Extension[] {
   ];
 }
 
+// ---- learner settings ------------------------------------------------------------------------
+
 /**
- * What the learner's settings add: Vim bindings (editors only; first in the configuration so they
- * see keys before the other keymaps), the font size, line wrapping. Lives in its own compartment
- * so a change reconfigures the live view.
+ * The Vim extension's factory, once imported. Vim is off by default, so its bindings are fetched
+ * only when a learner's settings ask for them (`loadVim`), not with every editor.
+ */
+let vimFactory: typeof vim | null = null;
+let vimImport: Promise<boolean> | null = null;
+
+/** Whether the settings ask for Vim bindings that are not imported yet: the editor waits on `loadVim`. */
+export function vimPending(settings: EditorSettings, readOnly: boolean): boolean {
+  return settings.keymap === 'vim' && !readOnly && vimFactory === null;
+}
+
+/**
+ * Import the Vim bindings once; resolves to whether they are available. A failed import (offline,
+ * a stale deploy) leaves the editor on the default keymap and is tried again on the next request.
+ */
+export function loadVim(): Promise<boolean> {
+  vimImport ??= import('@replit/codemirror-vim').then(
+    module => {
+      vimFactory = module.vim;
+      return true;
+    },
+    () => {
+      vimImport = null;
+      return false;
+    },
+  );
+  return vimImport;
+}
+
+/**
+ * What the learner's settings add: Vim bindings (editors only, once `loadVim` has them; first in
+ * the configuration so they see keys before the other keymaps), the font size, line wrapping.
+ * Lives in its own compartment so a change reconfigures the live view.
  */
 export function settingsExtensions(settings: EditorSettings, readOnly: boolean): Extension[] {
   return [
-    settings.keymap === 'vim' && !readOnly ? vim({status: true}) : [],
+    settings.keymap === 'vim' && !readOnly && vimFactory !== null ? vimFactory({status: true}) : [],
     EditorView.theme({'&.cm-editor': {fontSize: `${settings.fontSize}px`}}),
     settings.wrap ? EditorView.lineWrapping : [],
   ];
