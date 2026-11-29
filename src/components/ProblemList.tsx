@@ -301,55 +301,57 @@ const ProfileStrip: FC<{
 
         <SolvedByDifficulty profile={profile} />
 
-        {/* Streak, and where to go next: the course in progress, or a first one */}
-        <div className="flex min-w-0 max-w-[24rem] items-center gap-2">
-          <Flame lit={streak.current > 0} />
-          <div className="min-w-0" title="accept a step on consecutive days">
-            <p className={`text-[14px] font-bold leading-tight ${streak.current > 0 ? 'text-ink-50' : 'text-ink-200'}`}>
-              {streak.current > 0 ? `${streak.current}-day streak` : 'No streak yet'}
-              <span className="text-ink-400 text-[12px] font-normal">
-                {streak.today ? ' · safe today' : streak.current > 0 ? ' · keep it today' : ''}
-                {streak.best > streak.current ? ` · best ${streak.best}` : ''}
-              </span>
-            </p>
-            {next !== null ? (
-              <NextLink pick={next} />
-            ) : (
-              <p className="text-ink-400 text-[12px]">every step is done: start a course over to keep it</p>
-            )}
-          </div>
-        </div>
-
-        {/* Badges */}
-        <button
-          className="hover:bg-ink-800 group ml-auto flex items-center gap-2 rounded-lg px-1.5 py-1 text-left transition"
-          onClick={onAllBadges}
-          title="every badge, with how far along you are"
-          type="button">
-          <span className="flex items-center gap-1">
-            {shown.length === 0 ? (
-              <BadgeGlyph badge={BADGES[0]} earned={false} size="sm" />
-            ) : (
-              shown.map(b => (
-                <span key={b.id} title={b.title}>
-                  <BadgeGlyph badge={b} earned size="sm" />
+        {/* The habit and what to aim for: the streak with where to go next, the badges under it */}
+        <div className="flex min-w-0 max-w-[24rem] flex-col items-start gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Flame lit={streak.current > 0} />
+            <div className="min-w-0" title="accept a step on consecutive days">
+              <p
+                className={`text-[14px] font-bold leading-tight ${
+                  streak.current > 0 ? 'text-ink-50' : 'text-ink-200'
+                }`}>
+                {streak.current > 0 ? `${streak.current}-day streak` : 'No streak yet'}
+                <span className="text-ink-400 text-[12px] font-normal">
+                  {streak.today ? ' · safe today' : streak.current > 0 ? ' · keep it today' : ''}
+                  {streak.best > streak.current ? ` · best ${streak.best}` : ''}
                 </span>
-              ))
-            )}
-            {earned.length > shown.length ? (
-              <span className="font-code text-ink-400 text-[10px]">+{earned.length - shown.length}</span>
-            ) : null}
-          </span>
-          <span>
-            <span className="text-ink-50 block text-[14px] font-bold leading-tight">
-              {earned.length}
-              <span className="text-ink-400 font-normal"> / {BADGES.length} badges</span>
+              </p>
+              {next !== null ? (
+                <NextLink pick={next} />
+              ) : (
+                <p className="text-ink-400 text-[12px]">every step is done: start a course over to keep it</p>
+              )}
+            </div>
+          </div>
+
+          <button
+            className="hover:bg-ink-800 group -mx-1.5 flex items-center gap-2 rounded-lg px-1.5 py-1 text-left transition"
+            onClick={onAllBadges}
+            title="every badge, with how far along you are"
+            type="button">
+            <span className="flex items-center gap-1">
+              {shown.length === 0 ? (
+                <BadgeGlyph badge={BADGES[0]} earned={false} size="sm" />
+              ) : (
+                shown.map(b => (
+                  <span key={b.id} title={b.title}>
+                    <BadgeGlyph badge={b} earned size="sm" />
+                  </span>
+                ))
+              )}
+              {earned.length > shown.length ? (
+                <span className="font-code text-ink-400 text-[10px]">+{earned.length - shown.length}</span>
+              ) : null}
             </span>
-            <span className="text-iris-300 group-hover:text-iris-200 block text-[12px]">
-              {earned.length === 0 ? 'see what to aim for ›' : 'all badges ›'}
+            <span className="text-[12px] leading-tight">
+              <span className="text-ink-50 font-bold">{earned.length}</span>
+              <span className="text-ink-400"> / {BADGES.length} badges · </span>
+              <span className="text-iris-300 group-hover:text-iris-200">
+                {earned.length === 0 ? 'see what to aim for ›' : 'all badges ›'}
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+        </div>
       </div>
 
       {/* Progress: one row, one bar per track */}
@@ -373,7 +375,7 @@ const ProfileStrip: FC<{
         ))}
         <button
           aria-expanded={statsOpen}
-          className="text-ink-400 hover:text-ink-50 ml-auto rounded-md px-1.5 py-0.5 text-[12px] transition"
+          className="text-ink-400 hover:text-ink-50 ml-auto basis-full rounded-md px-1.5 py-0.5 text-right text-[12px] transition sm:basis-auto"
           onClick={toggleStats}
           type="button">
           stats {statsOpen ? '▴' : '▾'}
@@ -541,7 +543,9 @@ const ProblemRow: FC<{
   index: number;
   attempts: Record<string, StepAttempt>;
   best: TimedSession | null;
-}> = memo(({problem, index, attempts, best}) => {
+  /** Under a section header that already names the kind, the row leaves out its kind chip. */
+  sectioned: boolean;
+}> = memo(({problem, index, attempts, best, sectioned}) => {
   const score = problemScore(problem, attempts);
   const status = problemStatus(problem, attempts);
   const solved = status === 'solved';
@@ -561,7 +565,7 @@ const ProblemRow: FC<{
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-ink-50 group-hover:text-iris-200 text-[14px] font-bold">{problem.title}</span>
             <DifficultyChip difficulty={problem.difficulty} />
-            {kindOf(problem) === 'debug' ? <DebuggingChip /> : null}
+            {!sectioned && kindOf(problem) === 'debug' ? <DebuggingChip /> : null}
             {problem.tag !== undefined ? <TagChip tag={problem.tag} /> : null}
             {problem.company !== undefined ? <CompanyChip company={problem.company} /> : null}
             {/* A course covers every concept, so its chips would say nothing; a single-topic problem names its one. */}
@@ -674,9 +678,10 @@ const ProblemList: FC<{
         index={numbers.get(problem.id) ?? 0}
         key={problem.id}
         problem={problem}
+        sectioned={sections !== null}
       />
     ),
-    [attempts, sessions, numbers],
+    [attempts, sessions, numbers, sections],
   );
   const next = useMemo(() => nextPick(problems, attempts, today), [problems, attempts, today]);
   // The tab's courses: what "n/total solved" counts, before any search or filter narrows the rows.

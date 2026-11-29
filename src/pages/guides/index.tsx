@@ -64,7 +64,7 @@ const GuidesPage: FC<{entries: Entry[]}> = memo(({entries}) => (
       <meta content="width=device-width, initial-scale=1" name="viewport" />
     </Head>
     <SkipLink />
-    <header className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-3 px-4 pt-6">
+    <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-3 px-4 pt-6">
       <Link className="inline-flex" href="/">
         <BrandLockup />
       </Link>
@@ -72,7 +72,7 @@ const GuidesPage: FC<{entries: Entry[]}> = memo(({entries}) => (
         <ThemeToggle />
       </span>
     </header>
-    <main className="mx-auto w-full max-w-5xl px-4 pb-6 outline-none" id={CONTENT_ID} tabIndex={-1}>
+    <main className="mx-auto w-full max-w-6xl px-4 pb-6 outline-none" id={CONTENT_ID} tabIndex={-1}>
       <section className="mt-8">
         <Link className={`${ghostButtonClass} -ml-3`} href="/">
           ← all courses

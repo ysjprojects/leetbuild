@@ -97,7 +97,7 @@ const Certificate: FC<{course: ProblemSummary}> = memo(({course}) => {
           />
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
-              className="bg-iris-400 text-ink-950 hover:bg-iris-300 rounded-lg px-3 py-1.5 text-[12px] font-semibold transition"
+              className="bg-iris-400 text-ink-950 hover:bg-iris-300 inline-flex h-8 items-center rounded-lg px-3 text-[12px] font-semibold transition"
               onClick={onDownload}
               type="button">
               ⤓ Download PNG

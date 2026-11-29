@@ -188,7 +188,7 @@ const LearnPage: FC<{guide: Guide; steps?: readonly GuideStep[]}> = memo(({guide
           </div>
           <h1 className="text-ink-50 mt-1 text-3xl font-extrabold leading-tight tracking-tight">{guide.title}</h1>
           <p className="text-ink-300 mt-2 max-w-3xl text-[14px] leading-6">{guide.tagline}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="-ml-3 mt-4 flex flex-wrap items-center gap-2">
             <button className={ghostButtonClass} onClick={onDownload} title="The guide as Markdown" type="button">
               ⤓ Download .md
             </button>

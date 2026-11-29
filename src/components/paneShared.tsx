@@ -17,11 +17,15 @@ import {
 } from '@/lib/types';
 import {concept} from '@/styles/palette';
 
-/** Difficulty is a level, not a tag: a solid badge with 1–3 bars, unlike the outlined concept pills. */
+/**
+ * Difficulty is a level, not a tag: a filled badge with 1–3 bars, unlike the outlined concept pills. The
+ * fill is a 15 % tint with the hue's 200 text (≥ 6.4:1 in both themes), so a catalogue of mostly hard
+ * courses reads as a list rather than a wall of red, and the title stays the loudest thing on a row.
+ */
 export const DIFFICULTY_CLASS: Record<Difficulty, string> = {
-  easy: 'bg-success-400 text-ink-950',
-  medium: 'bg-warning-400 text-ink-950',
-  hard: 'bg-danger-400 text-ink-950',
+  easy: 'bg-success-400/15 text-success-200',
+  medium: 'bg-warning-400/15 text-warning-200',
+  hard: 'bg-danger-400/15 text-danger-200',
 };
 
 const DIFFICULTY_LEVEL: Record<Difficulty, number> = {easy: 1, medium: 2, hard: 3};

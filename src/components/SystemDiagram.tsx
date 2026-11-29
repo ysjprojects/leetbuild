@@ -3,9 +3,10 @@ import {type FC, type KeyboardEvent, type MouseEvent, memo, useCallback, useEffe
 import {type PlacedNode, arrowHead, EDGE_FONT, LABEL_FONT, layoutDiagram, SUB_FONT} from '@/lib/layout';
 import {scrollBehavior} from '@/lib/motion';
 import type {Diagram, EdgeKind, NodeKind} from '@/lib/types';
+import {useScrollEdges} from '@/lib/useScrollEdges';
 import {concept, ink, node as KIND_COLOR} from '@/styles/palette';
 
-import {SCROLL_MIN_CAP, useScrollsSideways} from './widgets/frame';
+import {SCROLL_MIN_CAP} from './widgets/frame';
 
 /**
  * The problem's architecture as an SVG: boxes per component (coloured by kind) and labelled
@@ -230,7 +231,8 @@ const SystemDiagram: FC<{
     [compact, wide, layout.width],
   );
   const scroller = useRef<HTMLDivElement>(null);
-  const scrolls = useScrollsSideways(scroller);
+  const edges = useScrollEdges(scroller);
+  const scrolls = edges.start || edges.end;
   // When a step opens, bring the first component it builds into view.
   useEffect(() => {
     const el = scroller.current;
@@ -242,92 +244,107 @@ const SystemDiagram: FC<{
   }, [focus, layout]);
 
   return (
-    <div
-      aria-label={scrolls ? 'System architecture, scrolls sideways' : undefined}
-      className="border-ink-700 bg-ink-850 overflow-x-auto rounded-xl border p-2"
-      ref={scroller}
-      role={scrolls ? 'region' : undefined}
-      tabIndex={scrolls ? 0 : undefined}>
-      <svg
-        className="w-full"
-        onClick={onClick}
-        onKeyDown={onKeyDown}
-        role={onSelectNode === undefined ? 'img' : 'group'}
-        style={svgStyle}
-        viewBox={`0 ${layout.originY} ${layout.width} ${layout.height}`}>
-        <title>System architecture</title>
-        <defs>
-          <filter height="160%" id="lb-glow" width="160%" x="-30%" y="-30%">
-            <feGaussianBlur result="blur" stdDeviation={5} />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-        {layout.edges.map((routed, i) => {
-          const {edge, kind, d, label, labelW} = routed;
-          const color = EDGE_COLOR[kind];
-          const lit = !dimming || (focused[edge.from] === true && focused[edge.to] === true);
-          return (
-            <g key={i}>
-              <path
-                d={d}
-                fill="none"
-                opacity={lit ? 1 : DIM_EDGE_OPACITY}
-                stroke={color}
-                strokeDasharray={kind === 'kafka' ? '6 4' : undefined}
-                strokeWidth={lit ? 1.8 : 1.2}
+    <div className="relative">
+      <div
+        aria-label={scrolls ? 'System architecture, scrolls sideways' : undefined}
+        className="border-ink-700 bg-ink-850 overflow-x-auto rounded-xl border p-2"
+        ref={scroller}
+        role={scrolls ? 'region' : undefined}
+        tabIndex={scrolls ? 0 : undefined}>
+        <svg
+          className="w-full"
+          onClick={onClick}
+          onKeyDown={onKeyDown}
+          role={onSelectNode === undefined ? 'img' : 'group'}
+          style={svgStyle}
+          viewBox={`0 ${layout.originY} ${layout.width} ${layout.height}`}>
+          <title>System architecture</title>
+          <defs>
+            <filter height="160%" id="lb-glow" width="160%" x="-30%" y="-30%">
+              <feGaussianBlur result="blur" stdDeviation={5} />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          {layout.edges.map((routed, i) => {
+            const {edge, kind, d, label, labelW} = routed;
+            const color = EDGE_COLOR[kind];
+            const lit = !dimming || (focused[edge.from] === true && focused[edge.to] === true);
+            return (
+              <g key={i}>
+                <path
+                  d={d}
+                  fill="none"
+                  opacity={lit ? 1 : DIM_EDGE_OPACITY}
+                  stroke={color}
+                  strokeDasharray={kind === 'kafka' ? '6 4' : undefined}
+                  strokeWidth={lit ? 1.8 : 1.2}
+                />
+                {/* Drawn, not a marker: oriented along the visible approach rather than the end tangent. */}
+                <path d={arrowHead(routed)} fill={color} opacity={lit ? 1 : DIM_EDGE_OPACITY} />
+                {label !== null && edge.label !== undefined ? (
+                  <g>
+                    <rect
+                      fill={LABEL_BACKDROP}
+                      height={14}
+                      rx={3}
+                      width={labelW}
+                      x={label.x - labelW / 2}
+                      y={label.y - 7}
+                    />
+                    <text
+                      fill={lit ? color : ink[400]}
+                      fontFamily={MONO}
+                      fontSize={EDGE_FONT}
+                      textAnchor="middle"
+                      x={label.x}
+                      y={label.y + 3.5}>
+                      {edge.label}
+                    </text>
+                  </g>
+                ) : null}
+              </g>
+            );
+          })}
+          {layout.nodes.map(node => {
+            const steps = stepsByNode?.[node.id] ?? NO_STEPS;
+            return (
+              <Node
+                clickable={onSelectNode !== undefined && steps.length > 0}
+                dimming={dimming}
+                key={node.id}
+                lit={!dimming || focused[node.id] === true}
+                node={node}
+                steps={steps}
               />
-              {/* Drawn, not a marker: oriented along the visible approach rather than the end tangent. */}
-              <path d={arrowHead(routed)} fill={color} opacity={lit ? 1 : DIM_EDGE_OPACITY} />
-              {label !== null && edge.label !== undefined ? (
-                <g>
-                  <rect
-                    fill={LABEL_BACKDROP}
-                    height={14}
-                    rx={3}
-                    width={labelW}
-                    x={label.x - labelW / 2}
-                    y={label.y - 7}
-                  />
-                  <text
-                    fill={lit ? color : ink[400]}
-                    fontFamily={MONO}
-                    fontSize={EDGE_FONT}
-                    textAnchor="middle"
-                    x={label.x}
-                    y={label.y + 3.5}>
-                    {edge.label}
-                  </text>
-                </g>
-              ) : null}
-            </g>
-          );
-        })}
-        {layout.nodes.map(node => {
-          const steps = stepsByNode?.[node.id] ?? NO_STEPS;
-          return (
-            <Node
-              clickable={onSelectNode !== undefined && steps.length > 0}
-              dimming={dimming}
-              key={node.id}
-              lit={!dimming || focused[node.id] === true}
-              node={node}
-              steps={steps}
-            />
-          );
-        })}
-      </svg>
-      <div className="text-ink-300 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[10px]">
-        {legend.map(kind => (
-          <span className="flex items-center gap-1" key={kind}>
-            <span className="inline-block h-2 w-2 rounded-sm" style={{background: KIND_COLOR[kind]}} />
-            {KIND_LABEL[kind]}
-          </span>
-        ))}
-        {scrolls ? <span className="text-ink-400">wide diagram · scroll sideways</span> : null}
+            );
+          })}
+        </svg>
+        <div className="text-ink-300 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[10px]">
+          {legend.map(kind => (
+            <span className="flex items-center gap-1" key={kind}>
+              <span className="inline-block h-2 w-2 rounded-sm" style={{background: KIND_COLOR[kind]}} />
+              {KIND_LABEL[kind]}
+            </span>
+          ))}
+          {scrolls ? <span className="text-ink-400">wide diagram · scroll sideways</span> : null}
+        </div>
       </div>
+      {/* A fade where the picture goes on, so a box cut by the edge reads as more to see, not as broken. */}
+      {edges.start ? (
+        <div
+          aria-hidden
+          className="from-ink-850 pointer-events-none absolute inset-y-px left-px w-10 rounded-l-xl bg-gradient-to-r to-transparent"
+        />
+      ) : null}
+      {edges.end ? (
+        <div
+          aria-hidden
+          className="from-ink-850 pointer-events-none absolute inset-y-px right-px w-10 rounded-r-xl bg-gradient-to-l to-transparent"
+        />
+      ) : null}
     </div>
   );
 });

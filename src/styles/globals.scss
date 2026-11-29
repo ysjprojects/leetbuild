@@ -78,6 +78,17 @@ dialog[open] {
   }
 }
 
+/* Day has nothing lighter than white, so the raised tone dialogs use at night is a darker grey, and
+ * the inset tone their backdrop uses is near-white: a grey box on a white haze, which reads as
+ * disabled. By day a dialog is the white panel, and its backdrop dims the page with the text tone. */
+html[data-theme='light'] dialog {
+  background-color: theme('colors.ink.850');
+}
+
+html[data-theme='light'] dialog::backdrop {
+  background-color: rgb(var(--ink-50) / 0.4);
+}
+
 /* The loading screen (LoadingScreen.tsx): bones with a sheen passing left to right, and the phase
  * bar with the same sheen; both still under reduced motion. */
 .lb-bone,

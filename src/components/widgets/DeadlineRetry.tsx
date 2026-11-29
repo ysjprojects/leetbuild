@@ -182,17 +182,16 @@ const DeadlineRetry: FC<WidgetProps> = memo(({params}) => {
     <WidgetFrame controls={controls} readout={readout} title="retries with exponential backoff under a deadline">
       <svg className="w-full" role="img" viewBox={`0 0 ${WIDTH} ${height}`}>
         <title>Retry attempts on a timeline against the caller deadline</title>
-        {ticks.map(t => (
+        {ticks.map((t, i) => (
           <g key={t}>
             <line stroke={ink[800]} x1={x(t)} x2={x(t)} y1={TOP - 4} y2={height - 18} />
             <text fill={ink[300]} fontFamily={MONO} fontSize={8} textAnchor="middle" x={x(t)} y={height - 6}>
+              {/* The unit rides on the last tick: a label of its own collides with it. */}
               {Math.round(t)}
+              {i === ticks.length - 1 ? ' ms' : ''}
             </text>
           </g>
         ))}
-        <text fill={ink[300]} fontFamily={MONO} fontSize={8} x={RIGHT - 14} y={height - 6}>
-          ms
-        </text>
         <line
           stroke={danger[400]}
           strokeDasharray="4 3"

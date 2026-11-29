@@ -30,7 +30,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {keys: alt('['), label: 'Previous step'},
   {keys: '?', label: 'This list (outside the editor)'},
   {keys: 'Esc', label: 'Close a dialog or the scratchpad'},
-  {keys: 'Esc then Tab', label: 'Leave the editor (Tab indents inside it)'},
+  // One key in the key column; "then Tab" in the label keeps the column as narrow as its other keys.
+  {keys: 'Esc', label: 'then Tab: leave the editor (Tab alone indents inside it)'},
 ];
 
 /** True when typing in `target` should keep plain keys (like `?`) to itself. */
@@ -42,7 +43,7 @@ export function isEditable(target: EventTarget | null): boolean {
 export const ShortcutList: FC = memo(() => (
   <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
     {SHORTCUTS.map(s => (
-      <div className="contents" key={s.keys}>
+      <div className="contents" key={s.label}>
         <dt>
           <kbd className="border-ink-600 bg-ink-900 font-code text-ink-100 inline-block rounded-md border px-1.5 py-0.5 text-[11px] shadow-[inset_0_-1px_0_rgba(0,0,0,0.4)]">
             {s.keys}

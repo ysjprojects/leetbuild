@@ -10,7 +10,9 @@ import {MAC} from './Shortcuts';
  */
 
 const segment = (on: boolean): string =>
-  `rounded-md px-2 py-0.5 text-[12px] transition ${on ? 'bg-ink-700 text-ink-50' : 'text-ink-300 hover:text-ink-50'}`;
+  `rounded-md px-2 py-0.5 text-[12px] transition ${
+    on ? 'bg-iris-400/20 text-iris-200' : 'text-ink-300 hover:text-ink-50'
+  }`;
 
 const Row: FC<{label: string; children: ReactNode}> = memo(({label, children}) => (
   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

@@ -200,6 +200,8 @@ const Solution: FC<{
       title: 'Reveal the reference solution?',
       body: 'This step will count as done but score 0 points. You can still study the solution and load it into the editor.',
       confirm: 'Reveal',
+      // It scores the step 0 for good: the same red as the other confirms that cannot be taken back.
+      danger: true,
     }).then(ok => {
       if (!ok) return;
       onReveal();
@@ -293,7 +295,7 @@ const LockedStep: FC<{
         <span>step {lockedNumber} · locked</span>
         <ConceptChip concept={locked.concept} />
       </p>
-      <h2 className="text-ink-50 mt-1 text-xl font-extrabold leading-tight">{locked.title}</h2>
+      <h2 className="text-ink-50 mt-1 text-balance text-xl font-extrabold leading-tight">{locked.title}</h2>
       <section className="border-ink-700 bg-ink-850 mt-4 rounded-xl border p-3">
         <p className="text-ink-200 text-[13px]">
           {one
@@ -917,7 +919,7 @@ const ProblemPane: FC<{
                     : `worth ${potential} of ${points} pts`}
                 </span>
               </p>
-              <h2 className="text-ink-50 mt-1 text-xl font-extrabold leading-tight">{step.title}</h2>
+              <h2 className="text-ink-50 mt-1 text-balance text-xl font-extrabold leading-tight">{step.title}</h2>
               <p className="text-ink-300 mt-1 text-[12px]">
                 Edit <code className="font-code text-iris-200">{fileName(step.file, language)}</code> in the editor,
                 then submit.{' '}

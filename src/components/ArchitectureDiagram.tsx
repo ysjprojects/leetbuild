@@ -14,6 +14,7 @@ import {
   SUB_FONT,
 } from '@/lib/architecture';
 import {scrollBehavior} from '@/lib/motion';
+import {useScrollEdges} from '@/lib/useScrollEdges';
 import {alpha, concept, danger, ink, iris} from '@/styles/palette';
 
 import {InlineMarkdown} from './Markdown';
@@ -226,6 +227,7 @@ const ArchitectureDiagram: FC<{
 
   // A step's boxes come into view in the compact column.
   const scroller = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(scroller, 'y');
   useEffect(() => {
     const el = scroller.current;
     if (el === null || !compact || focused.size === 0) return;
@@ -445,12 +447,29 @@ const ArchitectureDiagram: FC<{
         </div>
       ) : null}
       {compact ? (
-        // In the pane the stack scrolls down past 360 px, and sideways on a phone rather than shrink.
-        <div className="max-h-[360px] overflow-auto" ref={scroller}>
-          <div className="relative mx-auto" style={{maxWidth: layout.width, minWidth: readableMinWidth(layout.width)}}>
-            {svg}
-            {tooltip}
+        // In the pane the stack scrolls down past 360 px, and sideways on a phone rather than shrink; a fade
+        // at a cut end says the stack goes on.
+        <div className="relative">
+          <div className="max-h-[360px] overflow-auto" ref={scroller}>
+            <div
+              className="relative mx-auto"
+              style={{maxWidth: layout.width, minWidth: readableMinWidth(layout.width)}}>
+              {svg}
+              {tooltip}
+            </div>
           </div>
+          {edges.start ? (
+            <div
+              aria-hidden
+              className="from-ink-850 pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b to-transparent"
+            />
+          ) : null}
+          {edges.end ? (
+            <div
+              aria-hidden
+              className="from-ink-850 pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent"
+            />
+          ) : null}
         </div>
       ) : (
         <SideScroll centered label="Architecture figure" minWidth={readableMinWidth(layout.width)}>
@@ -461,7 +480,8 @@ const ArchitectureDiagram: FC<{
         </SideScroll>
       )}
       <p className="text-ink-400 mt-1 px-1 text-[10px]">
-        read bottom to top · hover or tab to a box marked with a dot for what it computes
+        read bottom to top{edges.start ? ' · scroll up for the rest' : ''} · hover or tab to a box marked with a dot for
+        what it computes
       </p>
     </div>
   );

@@ -40,10 +40,10 @@ export const LogoMark: FC<{className?: string}> = memo(({className = 'h-6 w-6'})
 LogoMark.displayName = 'LogoMark';
 
 /** The mark and the wordmark as one unit: every surface uses this so the lockup cannot drift. */
-export const BrandLockup: FC<{className?: string; size?: 'md' | 'lg'}> = memo(({className = '', size = 'md'}) => (
+export const BrandLockup: FC<{className?: string}> = memo(({className = ''}) => (
   <span className={`flex items-center gap-2 ${className}`}>
-    <LogoMark className={size === 'lg' ? 'h-10 w-10' : 'h-6 w-6'} />
-    <span className={`${wordmarkClass} ${size === 'lg' ? 'text-2xl' : 'text-lg'}`}>LeetBuild</span>
+    <LogoMark className="h-6 w-6" />
+    <span className={`${wordmarkClass} text-lg`}>LeetBuild</span>
   </span>
 ));
 BrandLockup.displayName = 'BrandLockup';
@@ -82,14 +82,12 @@ export const LandingIntro: FC<{stats: readonly string[]; start?: LandingStart}> 
       className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_120%_at_0%_0%,rgba(108,76,241,0.18),transparent_60%),radial-gradient(60%_90%_at_100%_0%,rgba(45,212,160,0.10),transparent_55%)]"
     />
     <div className="relative mx-auto w-full max-w-5xl px-5 pb-8 pt-8 [[data-returning]_&]:py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 [[data-returning]_&]:hidden">
-        <BrandLockup size="lg" />
-        <span className="border-iris-400/40 bg-iris-400/10 text-iris-200 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider">
-          Practice
-        </span>
-      </div>
+      {/* The header already carries the logo: the hero opens on what this page is, then the headline. */}
+      <span className="border-iris-400/40 bg-iris-400/10 text-iris-200 inline-block rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider [[data-returning]_&]:hidden">
+        Practice
+      </span>
       <div className="[[data-returning]_&]:flex [[data-returning]_&]:flex-wrap [[data-returning]_&]:items-center [[data-returning]_&]:justify-between [[data-returning]_&]:gap-x-6 [[data-returning]_&]:gap-y-3">
-        <h1 className="text-ink-50 mt-7 max-w-3xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-4xl [[data-returning]_&]:mt-0 [[data-returning]_&]:text-xl">
+        <h1 className="text-ink-50 mt-4 max-w-3xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-4xl [[data-returning]_&]:mt-0 [[data-returning]_&]:text-xl">
           Practice system design <span className="text-iris-300">by building it.</span>
         </h1>
         <p className="text-ink-200 mt-4 max-w-2xl text-[14px] leading-7 [[data-returning]_&]:hidden">

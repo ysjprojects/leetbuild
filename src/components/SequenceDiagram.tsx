@@ -73,7 +73,12 @@ const SequenceDiagram: FC<{sequence: Sequence}> = memo(({sequence}) => {
   return (
     <div className="border-ink-700 bg-ink-850 rounded-xl border p-2">
       <SideScroll label="Sequence diagram" minWidth={readableMinWidth(width)}>
-        <svg className="w-full" role="img" style={{maxHeight: 340}} viewBox={`0 0 ${width} ${height}`}>
+        {/* Capped by width, not height: a height cap letterboxes a long sequence into unreadable labels. */}
+        <svg
+          className="mx-auto w-full"
+          role="img"
+          style={{maxWidth: Math.round(width * 1.25)}}
+          viewBox={`0 0 ${width} ${height}`}>
           <title>Sequence of calls for this step</title>
           <defs>
             <marker id="lb-seq-filled" markerHeight={7} markerWidth={8} orient="auto" refX={8} refY={3.5}>

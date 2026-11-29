@@ -745,7 +745,7 @@ const ScenarioPicker: FC<{
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <span className="text-ink-400 w-20 shrink-0 text-[11px] font-bold uppercase tracking-wider">Difficulty</span>
-        <div aria-label="difficulty" className="flex flex-wrap gap-1.5" role="group">
+        <div aria-label="difficulty" className="flex min-w-0 flex-1 flex-wrap gap-1.5" role="group">
           <FilterToggle
             count={scenarios.length}
             label="All"
@@ -1654,13 +1654,11 @@ const MockInterview: FC = memo(() => {
               {saved !== null && savedTitle !== undefined ? (
                 <ResumeBanner onDiscard={discardSaved} onResume={resumeSaved} session={saved} title={savedTitle} />
               ) : null}
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <BrandLockup size="lg" />
-                <span className="border-danger-400/40 bg-danger-400/10 text-danger-200 rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider">
-                  Timed practice
-                </span>
-              </div>
-              <h1 className="text-ink-50 mt-8 max-w-3xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-4xl">
+              {/* The header already carries the logo: the hero opens on what this page is, then the headline. */}
+              <span className="border-danger-400/40 bg-danger-400/10 text-danger-200 inline-block rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider">
+                Timed practice
+              </span>
+              <h1 className="text-ink-50 mt-4 max-w-3xl text-3xl font-extrabold leading-[1.1] tracking-tight sm:text-4xl">
                 Fix the code. <span className="text-danger-300">Beat the clock.</span>
               </h1>
               <p className="text-ink-200 mt-4 max-w-2xl text-[14px] leading-7">

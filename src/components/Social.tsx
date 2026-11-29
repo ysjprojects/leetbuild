@@ -62,7 +62,7 @@ export const LinkedInButton: FC<{url: string; label: string; title?: string; ton
     if (tone === 'solid')
       return (
         <button
-          className="inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded bg-[#0a66c2] text-[12px] font-bold text-white transition hover:bg-[#004182]"
+          className="inline-flex h-8 shrink-0 items-stretch overflow-hidden rounded-lg bg-[#0a66c2] text-[12px] font-bold text-white transition hover:bg-[#004182]"
           onClick={onClick}
           title={title ?? label}
           type="button">
