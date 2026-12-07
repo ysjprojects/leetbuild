@@ -91,8 +91,8 @@ export const LandingIntro: FC<{stats: readonly string[]; start?: LandingStart}> 
           Practice system design <span className="text-iris-300">by building it.</span>
         </h1>
         <p className="text-ink-200 mt-4 max-w-2xl text-[14px] leading-7 [[data-returning]_&]:hidden">
-          Real services, from a URL shortener to a payment ledger, built one file at a time in the language you
-          interview in, with checks at every step.
+          Real services, from a URL shortener to a payment ledger. <br className="hidden sm:inline" />
+          One file at a time, in your interview language, checked at every step.
         </p>
         <div className="mt-5 flex flex-wrap gap-2 [[data-returning]_&]:hidden">
           {stats.map(stat => (
