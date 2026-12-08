@@ -1,4 +1,14 @@
-import {type FC, type MouseEvent, type ReactNode, memo, useCallback, useEffect, useRef, useState} from 'react';
+import {
+  type FC,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 /**
  * In-app stand-in for `window.confirm` / `window.prompt`: a native `<dialog>` (top layer, focus
@@ -38,15 +48,29 @@ const Dialog: FC<{spec: DialogSpec; onClose: (ok: boolean) => void}> = memo(({sp
     // a tooltip: focus belongs on the dismissing button, as its autoFocus says.
     dismiss.current?.focus();
   }, []);
-  const cancel = useCallback(() => onClose(false), [onClose]);
-  const confirm = useCallback(() => onClose(true), [onClose]);
-  // The panel fills the element, so a click whose target is the element itself landed on the backdrop.
-  const onClick = useCallback(
-    (e: MouseEvent<HTMLDialogElement>) => {
-      if (e.target === e.currentTarget) onClose(false);
+  // Every way out closes the element itself first, as Escape does: closing is what makes the browser hand
+  // the focus back to the control that opened the dialog; removing an open one does not.
+  const leave = useCallback(
+    (ok: boolean) => {
+      ref.current?.close();
+      onClose(ok);
     },
     [onClose],
   );
+  const cancel = useCallback(() => leave(false), [leave]);
+  const confirm = useCallback(() => leave(true), [leave]);
+  // The panel fills the element, so a click whose target is the element itself landed on the backdrop.
+  const onClick = useCallback(
+    (e: MouseEvent<HTMLDialogElement>) => {
+      if (e.target === e.currentTarget) leave(false);
+    },
+    [leave],
+  );
+  // A held Enter repeats: the press that opened the dialog must not also answer it and then, with the
+  // focus back on the opener, open it again.
+  const onKeyDown = useCallback((e: KeyboardEvent<HTMLDialogElement>) => {
+    if (e.repeat && e.key === 'Enter') e.preventDefault();
+  }, []);
   return (
     <dialog
       aria-labelledby="lb-dialog-title"
@@ -61,6 +85,7 @@ const Dialog: FC<{spec: DialogSpec; onClose: (ok: boolean) => void}> = memo(({sp
       }`}
       onClick={onClick}
       onClose={cancel}
+      onKeyDown={onKeyDown}
       ref={ref}>
       <div className="p-4">
         <h2 className="text-ink-50 text-[15px] font-bold" id="lb-dialog-title">

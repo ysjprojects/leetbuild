@@ -53,6 +53,11 @@ html[data-theme='light'] {
 :focus-visible {
   outline: 2px solid theme('colors.iris.400');
   outline-offset: 2px;
+}
+
+/* The ring's corners are eased on a control with square ones. `:where` weighs nothing, so a control with a
+ * radius of its own (a pill, a round button, a card) keeps its shape while it has the focus. */
+:where(:focus-visible) {
   border-radius: 4px;
 }
 

@@ -455,8 +455,18 @@ const Scratchpad: FC<Props> = memo(({problem, shapes: initial, onChange, onClose
     return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
+  // The window takes the keyboard while it is open and gives it back as it closes, to whatever had it: the
+  // editor, or the header's pencil.
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
+    // Strict mode runs this twice, and the second time the window itself has the focus: the first answer stands.
+    if (opener.current === null) opener.current = document.activeElement;
+    const previous = opener.current instanceof HTMLElement ? opener.current : null;
     rootRef.current?.focus({preventScroll: true});
+    return () => {
+      // Focus on the page, not in a control: the learner has not put it anywhere since the window went.
+      if (document.activeElement === document.body) previous?.focus({preventScroll: true});
+    };
   }, []);
 
   // ---- history ---------------------------------------------------------------------------------
@@ -605,6 +615,9 @@ const Scratchpad: FC<Props> = memo(({problem, shapes: initial, onChange, onClose
       if (!ok) return;
       commit([]);
       setSelection(EMPTY_SET);
+      // With nothing left to clear the trash button is disabled, and the focus the dialog handed back to
+      // it would fall to the page: the window takes it, and with it the undo the dialog promised.
+      rootRef.current?.focus({preventScroll: true});
     });
   }, [openDialog, commit]);
 
@@ -985,6 +998,9 @@ const Scratchpad: FC<Props> = memo(({problem, shapes: initial, onChange, onClose
 
   const onKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      // The window's own confirm dialog is open (it is a child of this element): its keys are its own, and
+      // Escape there cancels the dialog, not the selection or the window.
+      if (document.querySelector('dialog[open]') !== null) return;
       if (isEditable(e.target)) return;
       // A focused toolbar button keeps Space and Enter for itself.
       if (e.target instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter')) return;
@@ -1231,7 +1247,7 @@ const Scratchpad: FC<Props> = memo(({problem, shapes: initial, onChange, onClose
             </Icon>
           </button>
         </div>
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-0.5">
           <button
             aria-label="undo"
             className={quietButton}
@@ -1287,6 +1303,7 @@ const Scratchpad: FC<Props> = memo(({problem, shapes: initial, onChange, onClose
           <Separator />
           {problem !== null ? (
             <button
+              aria-label="course diagram"
               className="text-ink-300 hover:bg-ink-800 hover:text-ink-50 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition"
               onClick={loadDiagram}
               title="start from this course's architecture diagram, as editable boxes and arrows"
@@ -1296,7 +1313,8 @@ const Scratchpad: FC<Props> = memo(({problem, shapes: initial, onChange, onClose
                 <rect height={4} rx={1} width={5} x={9.5} y={9.5} />
                 <path d="M6.5 4.5h3a2 2 0 0 1 2 2v3M9.5 7.5l2 2 2-2" />
               </Icon>
-              course diagram
+              {/* Under 640 px the row has no room for the words: the icon keeps its name and its tooltip. */}
+              <span className="hidden sm:inline">course diagram</span>
             </button>
           ) : null}
           <button

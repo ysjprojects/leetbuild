@@ -70,6 +70,7 @@ import {
   LANGUAGE_LABEL,
   LANGUAGE_STACK,
   LANGUAGES,
+  problemLanguages,
   runsAsProgram,
   stepKey,
   stepPath,
@@ -839,6 +840,8 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
   /** The reference solution's verdict for the accepted step, once compared; the run is in progress while `comparing`. */
   const [reference, setReference] = useState<Verdict | null>(null);
   const [comparing, setComparing] = useState(false);
+  /** The runtime is taken (a Run, a Submit, or the comparison with the reference): Run and Submit wait for it. */
+  const busy = running || comparing;
   /** The last run's console (what it printed, how it ended) and which view the bottom panel shows. */
   const [consoleRun, setConsoleRun] = useState<ConsoleRun | null>(null);
   const [bottomTab, setBottomTab] = useState<BottomTab>('checks');
@@ -1145,7 +1148,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
   const resetProblem = useCallback(
     (target: Problem) => {
       for (const s of target.steps) {
-        for (const lang of LANGUAGES) {
+        for (const lang of problemLanguages(target)) {
           const key = workspaceKey(target.id, s.id, lang);
           delete workspaces.current[key];
           store.deleteWorkspace(key);
@@ -1484,7 +1487,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
   }, []);
 
   const submit = useCallback(() => {
-    if (problem === null || step === null || attemptKey === null || running || lockedStep !== null) return;
+    if (problem === null || step === null || attemptKey === null || busy || lockedStep !== null) return;
     const src = filesRef.current[step.id] ?? codeFor(step, language).starter;
     const result = judge(step, language, src);
     const key = workspaceKey(problem.id, step.id, language);
@@ -1497,7 +1500,9 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       setReference(null);
       setEarned(points);
       setFailure(null);
-      remember(key, {verdict: result, code: src, earned: points, failure: null});
+      // The verdict is drawn under Checks: after a Run that left the panel on its console, bring it forward.
+      setBottomTab('checks');
+      remember(key, {verdict: result, code: src, earned: points, tab: 'checks', failure: null});
       showVerdict();
       return;
     }
@@ -1527,13 +1532,14 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       setVerdict(decided);
       setEarned(points);
       setFailure(failure);
+      setBottomTab('checks');
       showVerdict();
     });
-  }, [problem, step, attemptKey, language, running, lockedStep, runner, assemble, record, showVerdict, capture]);
+  }, [problem, step, attemptKey, language, busy, lockedStep, runner, assemble, record, showVerdict, capture]);
 
   /** Run: execute the example check only and show what happened; no attempt, history or score is touched. */
   const trial = useCallback(() => {
-    if (problem === null || step === null || running || lockedStep !== null) return;
+    if (problem === null || step === null || busy || lockedStep !== null) return;
     const harness = runtimeHarness(step, language);
     if (harness === undefined || runner === null) return;
     const src = filesRef.current[step.id] ?? codeFor(step, language).starter;
@@ -1559,16 +1565,17 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       if (submitSeq.current !== token) return;
       setVerdict(verdictNow);
       setFailure(failure);
+      setBottomTab('checks');
       showVerdict();
     });
-  }, [problem, step, language, running, lockedStep, runner, assemble, showVerdict, capture]);
+  }, [problem, step, language, busy, lockedStep, runner, assemble, showVerdict, capture]);
 
   /**
    * Run a PyTorch step's file as a program — `python file.py`, its self-test included — in the browser,
    * beside the course's other files (as `assemble` mounts them). The console shows it; nothing is recorded.
    */
   const runProgram = useCallback(() => {
-    if (problem === null || step === null || running || lockedStep !== null || runner === null) return;
+    if (problem === null || step === null || busy || lockedStep !== null || runner === null) return;
     const job = assemble('', []);
     if (job === null) return;
     const key = workspaceKey(problem.id, step.id, language);
@@ -1580,7 +1587,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       setPending(null);
       remember(key, {consoleRun: output.finish(run), tab: 'console'});
     });
-  }, [problem, step, running, lockedStep, runner, assemble, capture, language]);
+  }, [problem, step, busy, lockedStep, runner, assemble, capture, language]);
 
   /** What Run does: the example check where a harness exists, the program for a PyTorch step. */
   const runStep = program ? runProgram : trial;
@@ -1707,7 +1714,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
       if (!ok) return;
       writeFile(openFile, starter);
       setResetKey(k => k + 1);
-      // Confirming leaves focus on the page, not the reset button: the restored file is where work resumes.
+      // The dialog hands the focus back to the reset button; the restored file is where work resumes.
       editorRef.current?.focus();
     });
   }, [problem, openFile, language, openDialog, writeFile]);
@@ -1796,36 +1803,35 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]') !== null) return;
       const modKey = e.metaKey || e.ctrlKey;
+      // A held key repeats. The repeats stay the shortcut's, so nothing of theirs reaches the browser or the
+      // editor (⌥] would type there), but one press is one Submit, one Run, one toggle.
+      const once = (action: () => void): void => {
+        e.preventDefault();
+        if (!e.repeat) action();
+      };
       if (modKey && e.key === 'Enter') {
         if (e.defaultPrevented) return;
-        e.preventDefault();
-        submit();
+        once(submit);
       } else if (modKey && !e.shiftKey && !e.altKey && e.code === 'Quote') {
         if (e.defaultPrevented) return;
-        e.preventDefault();
-        runStep();
+        once(runStep);
       } else if (modKey && e.shiftKey && !e.altKey && e.code === 'KeyF' && problem !== null) {
-        e.preventDefault();
-        toggleFocus();
+        once(toggleFocus);
       } else if (modKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && problem !== null) {
-        e.preventDefault();
-        toggleExplorer();
+        once(toggleExplorer);
       } else if (modKey && !e.shiftKey && !e.altKey && e.code === 'Backslash' && problem !== null) {
-        e.preventDefault();
-        if (window.matchMedia(STACKED).matches) setPaneOpen(v => !v);
-        else togglePaneSidebar();
+        once(() => {
+          if (window.matchMedia(STACKED).matches) setPaneOpen(v => !v);
+          else togglePaneSidebar();
+        });
       } else if (e.altKey && !modKey && e.code === 'BracketRight') {
-        e.preventDefault();
-        onNextStep();
+        once(onNextStep);
       } else if (e.altKey && !modKey && e.code === 'BracketLeft') {
-        e.preventDefault();
-        onPrevStep();
+        once(onPrevStep);
       } else if (modKey && !e.shiftKey && !e.altKey && e.code === 'Semicolon') {
-        e.preventDefault();
-        toggleScratchpad();
+        once(toggleScratchpad);
       } else if (e.key === '?' && !modKey && !e.altKey && !isEditable(e.target)) {
-        e.preventDefault();
-        onShortcuts();
+        once(onShortcuts);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2124,7 +2130,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
                     {runtimeHarness(step, language) !== undefined || program ? (
                       <button
                         className="border-ink-600 text-ink-200 hover:border-iris-400/60 hover:text-ink-50 shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-[3px] text-[12px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-60"
-                        disabled={running || comparing || lockedStep !== null}
+                        disabled={busy || lockedStep !== null}
                         onClick={runStep}
                         title={
                           lockedStep !== null
@@ -2144,7 +2150,7 @@ const LeetBuildPlayground: FC<{problemId: string | null; stepId: string | null}>
                     ) : null}
                     <button
                       className="bg-iris-400 text-ink-950 hover:bg-iris-300 shrink-0 whitespace-nowrap rounded-lg px-3 py-1 text-[12px] font-bold transition disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={running || comparing || lockedStep !== null}
+                      disabled={busy || lockedStep !== null}
                       onClick={submit}
                       title={
                         lockedStep !== null

@@ -185,6 +185,15 @@ const StepEditor = memo(
                 collapseUnchanged: {margin: 3, minSize: 6},
               }),
         ),
+        // A held Mod-Enter or Mod-' repeats. One press is one Submit or one Run: the repeats stop here, handled,
+        // so the keymap below and the page-level shortcuts never see them. Not with Alt held: AltGr is
+        // Ctrl+Alt on Windows, and on some layouts it types a character with this key.
+        Prec.highest(
+          EditorView.domEventHandlers({
+            keydown: e =>
+              e.repeat && (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'Enter' || e.code === 'Quote'),
+          }),
+        ),
         // Above every other keymap: the default one binds Mod-Enter to insertBlankLine. Handled here, the
         // event is marked (defaultPrevented) so page-level shortcuts skip it; without a handler it passes on.
         Prec.highest(

@@ -45,9 +45,14 @@ export function rememberListView(): void {
   }
 }
 
-/** The remembered list address, track, filters and search included; `'/'` if none. */
+/**
+ * The list's address, track, filters and search included; `'/'` if none. On the list itself that is the
+ * address it shows now: the remembered view is written as a navigation leaves, so there it still holds
+ * the query from one keystroke or chip ago.
+ */
 export function listHref(): string {
   if (typeof window === 'undefined') return '/';
+  if (document.getElementById(LIST_ROOT_ID) !== null) return `/${shownSearch()}`;
   const view = remembered();
   return view === null || view.search === '' ? '/' : `/${view.search}`;
 }

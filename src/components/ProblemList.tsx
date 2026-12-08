@@ -559,7 +559,7 @@ const ProblemRow: FC<{
     <li>
       <Link
         className="border-ink-700 bg-ink-850 hover:border-iris-400/60 hover:bg-ink-800 group flex w-full items-center gap-3 rounded-xl border px-4 py-3.5 text-left transition"
-        href={`/${problem.id}`}>
+        href={resume === undefined ? `/${problem.id}` : stepPath(problem, resume)}>
         <RowNumber difficulty={problem.difficulty} n={index + 1} solved={solved} started={started} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">

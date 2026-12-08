@@ -198,7 +198,7 @@ const Solution: FC<{
   const onRevealClick = useCallback(() => {
     void openDialog({
       title: 'Reveal the reference solution?',
-      body: 'This step will count as done but score 0 points. You can still study the solution and load it into the editor.',
+      body: 'This step will count as done but score 0 points, and the course can no longer earn its certificate unless you start it over. You can still study the solution and load it into the editor.',
       confirm: 'Reveal',
       // It scores the step 0 for good: the same red as the other confirms that cannot be taken back.
       danger: true,
@@ -283,8 +283,10 @@ const LockedStep: FC<{
       title: `Reveal ${span}?`,
       body: `${
         one ? 'It counts as done but scores' : 'They count as done but score'
-      } 0 points, and step ${lockedNumber} opens. You can still study each solution and load it into the editor.`,
+      } 0 points, and step ${lockedNumber} opens. The course can then no longer earn its certificate unless you start it over. You can still study each solution and load it into the editor.`,
       confirm: `Reveal and open step ${lockedNumber}`,
+      // As revealing one step: it cannot be taken back.
+      danger: true,
     }).then(ok => {
       if (ok) onRevealUpTo(locked.id);
     });
@@ -686,6 +688,15 @@ const ProblemPane: FC<{
     useEffect(() => {
       scroller.current?.scrollTo({top: scrollMemory.get(scrollKey) ?? 0});
     }, [scrollKey]);
+    // Stacked (under 1024 px) it is the page that scrolls, not this pane, and the page stays where it was:
+    // a step opened from the foot of the last one would start at its hints. A new step starts at the top.
+    const shownKey = `${problem.id}/${shown.id}`;
+    const lastShown = useRef(shownKey);
+    useEffect(() => {
+      if (lastShown.current === shownKey) return;
+      lastShown.current = shownKey;
+      if (window.matchMedia(STACKED).matches) scroller.current?.closest('main')?.scrollTo({top: 0});
+    }, [shownKey]);
     const onScroll = useCallback(() => {
       if (scroller.current !== null) scrollMemory.set(scrollKey, scroller.current.scrollTop);
     }, [scrollKey]);

@@ -335,8 +335,9 @@ export const ListControls: FC<{
   solved: number;
 }> = memo(({query, update, reset, shown, total, solved}) => {
   const [text, setText] = useState(query.q);
-  // The URL changed from outside the box (a shared link, Back): follow it.
-  useEffect(() => setText(query.q), [query.q]);
+  // The URL changed from outside the box (a shared link, Back): follow it. The URL carries the query
+  // trimmed, so text that differs from it only by a space being typed around a word stays as typed.
+  useEffect(() => setText(t => (t.trim() === query.q ? t : query.q)), [query.q]);
   const onSearch = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
       setText(e.target.value);
